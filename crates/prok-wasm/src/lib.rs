@@ -2,7 +2,8 @@ use js_sys::{Object, Reflect};
 use prok_core::{DecodeOptions, EncodeOptions, FormatTag};
 use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::*;
-
+#[cfg(feature = "threads")]
+pub use wasm_bindgen_rayon::init_thread_pool;
 #[wasm_bindgen]
 pub fn version() -> String {
     prok_core::VERSION.to_owned()

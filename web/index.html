@@ -36,15 +36,40 @@
                 <p class="step-number">01 / SOURCE</p>
                 <h2 id="source-title">Choose an image</h2>
               </div>
-              <button class="text-button" id="clear-file" type="button" disabled>Clear</button>
+              <button
+                class="text-button"
+                id="clear-file"
+                type="button"
+                disabled
+              >
+                Clear
+              </button>
             </div>
 
-            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose or drop an image file">
-              <input id="file-input" type="file" accept="image/*,.heic,.heif,.avif,.jxl,.cr2,.nef,.arw,.dng" hidden />
+            <div
+              class="dropzone"
+              id="dropzone"
+              tabindex="0"
+              role="button"
+              aria-label="Choose or drop an image file"
+            >
+              <input
+                id="file-input"
+                type="file"
+                accept="image/*,.heic,.heif,.avif,.jxl,.cr2,.nef,.arw,.dng"
+                hidden
+              />
               <div class="drop-icon" aria-hidden="true">＋</div>
               <p class="drop-title">Drop an image here</p>
-              <p class="drop-subtitle">or <button class="inline-button" id="browse-file" type="button">browse files</button></p>
-              <p class="drop-formats">PNG · JPEG · TIFF · BMP · WebP · HEIC · AVIF · JXL · RAW</p>
+              <p class="drop-subtitle">
+                or
+                <button class="inline-button" id="browse-file" type="button">
+                  browse files
+                </button>
+              </p>
+              <p class="drop-formats">
+                PNG · JPEG · TIFF · BMP · WebP · HEIC · AVIF · JXL · RAW
+              </p>
             </div>
 
             <div class="file-summary" id="file-summary" hidden>
@@ -56,15 +81,42 @@
               <span class="format-tag" id="input-format"></span>
             </div>
 
-            <section class="compare-panel" id="compare-panel" aria-label="Before and after comparison" hidden>
+            <section
+              class="compare-panel"
+              id="compare-panel"
+              aria-label="Before and after comparison"
+              hidden
+            >
               <div class="compare-toolbar" aria-label="Canvas zoom controls">
                 <span class="canvas-title">Canvas</span>
-                <span class="zoom-hint">Scroll to zoom · Space-drag to pan · up to 64×</span>
+                <span class="zoom-hint"
+                  >Scroll to zoom · Space-drag to pan · up to 64×</span
+                >
                 <div class="zoom-controls">
-                  <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+                  <button
+                    id="zoom-out"
+                    type="button"
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                  >
+                    −
+                  </button>
                   <output id="zoom-output" aria-live="polite">100%</output>
-                  <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
-                  <button id="zoom-fit" type="button" title="Reset zoom and position">Fit</button>
+                  <button
+                    id="zoom-in"
+                    type="button"
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                  >
+                    +
+                  </button>
+                  <button
+                    id="zoom-fit"
+                    type="button"
+                    title="Reset zoom and position"
+                  >
+                    Fit
+                  </button>
                 </div>
               </div>
               <div
@@ -81,12 +133,28 @@
                 aria-disabled="true"
               >
                 <div class="zoom-layer" id="zoom-layer">
-                  <img class="compare-image" id="before-preview" alt="Original image preview" draggable="false" />
+                  <img
+                    class="compare-image"
+                    id="before-preview"
+                    alt="Original image preview"
+                    draggable="false"
+                  />
                   <div class="after-layer" id="after-layer">
-                    <img class="compare-image" id="after-preview" alt="Converted image preview" draggable="false" />
+                    <img
+                      class="compare-image"
+                      id="after-preview"
+                      alt="Converted image preview"
+                      draggable="false"
+                    />
                   </div>
                 </div>
-                <div class="compare-divider" id="compare-divider" aria-hidden="true"><span></span></div>
+                <div
+                  class="compare-divider"
+                  id="compare-divider"
+                  aria-hidden="true"
+                >
+                  <span></span>
+                </div>
                 <span class="compare-label before-label">Before</span>
                 <span class="compare-label after-label">After</span>
               </div>
@@ -104,7 +172,13 @@
                   <span id="result-meta"></span>
                 </div>
               </div>
-              <button class="secondary-button" id="download-result" type="button">Download image</button>
+              <button
+                class="secondary-button"
+                id="download-result"
+                type="button"
+              >
+                Download image
+              </button>
             </div>
           </section>
 
@@ -129,7 +203,11 @@
               </select>
             </div>
 
-            <div class="capability-line" id="capability-line" aria-live="polite">
+            <div
+              class="capability-line"
+              id="capability-line"
+              aria-live="polite"
+            >
               <span class="capability-indicator"></span>
               <span id="capability-text">Select an output format</span>
             </div>
@@ -142,7 +220,9 @@
                 <option value="max-quality-archive">Max Quality Archive</option>
                 <option value="social-media">Social Media</option>
               </select>
-              <span class="field-hint" id="preset-hint">Choose a target to see available presets.</span>
+              <span class="field-hint" id="preset-hint"
+                >Choose a target to see available presets.</span
+              >
             </div>
 
             <div class="field-block">
@@ -159,17 +239,31 @@
                 <output id="quality-output" for="quality">75</output>
               </div>
               <input id="quality" type="range" min="1" max="100" value="75" />
-              <div class="range-ends"><span>Smaller</span><span>Higher quality</span></div>
+              <div class="range-ends">
+                <span>Smaller</span><span>Higher quality</span>
+              </div>
             </div>
 
             <fieldset class="metadata-fieldset">
               <legend>Metadata</legend>
               <div class="check-row">
-                <label><input id="keep-exif" type="checkbox" /> <span>EXIF</span></label>
-                <label><input id="keep-xmp" type="checkbox" /> <span>XMP</span></label>
-                <label class="unsupported-check" title="IPTC is not supported by current Core encoders"><input type="checkbox" disabled /> <span>IPTC</span></label>
+                <label
+                  ><input id="keep-exif" type="checkbox" />
+                  <span>EXIF</span></label
+                >
+                <label
+                  ><input id="keep-xmp" type="checkbox" />
+                  <span>XMP</span></label
+                >
+                <label
+                  class="unsupported-check"
+                  title="IPTC is not supported by current Core encoders"
+                  ><input type="checkbox" disabled /> <span>IPTC</span></label
+                >
               </div>
-              <span class="field-hint" id="metadata-hint">Metadata is removed unless selected.</span>
+              <span class="field-hint" id="metadata-hint"
+                >Metadata is removed unless selected.</span
+              >
             </fieldset>
 
             <details class="architect" id="architect-panel">
@@ -179,7 +273,9 @@
               </summary>
               <div class="architect-fields">
                 <div class="field-block">
-                  <label for="effort">Encoder effort <output id="effort-output">5</output></label>
+                  <label for="effort"
+                    >Encoder effort <output id="effort-output">5</output></label
+                  >
                   <input id="effort" type="range" min="0" max="10" value="5" />
                 </div>
                 <div class="field-block" id="chroma-block">
@@ -211,24 +307,53 @@
                   </select>
                 </div>
                 <div class="check-row stacked" id="jxl-controls">
-                  <label><input id="jxl-noise" type="checkbox" /> <span>JXL noise synthesis</span></label>
-                  <label><input id="jxl-gaborish" type="checkbox" /> <span>JXL Gaborish</span></label>
+                  <label
+                    ><input id="jxl-noise" type="checkbox" />
+                    <span>JXL noise synthesis</span></label
+                  >
+                  <label
+                    ><input id="jxl-gaborish" type="checkbox" />
+                    <span>JXL Gaborish</span></label
+                  >
                 </div>
                 <div class="check-row stacked">
-                  <label><input id="auto-rotate" type="checkbox" checked /> <span>Apply EXIF orientation</span></label>
-                  <label><input id="strict-metadata" type="checkbox" /> <span>Strict metadata checks</span></label>
+                  <label
+                    ><input id="auto-rotate" type="checkbox" checked />
+                    <span>Apply EXIF orientation</span></label
+                  >
+                  <label
+                    ><input id="strict-metadata" type="checkbox" />
+                    <span>Strict metadata checks</span></label
+                  >
                 </div>
                 <div class="field-block">
                   <label for="memory-limit">Decode memory limit (MiB)</label>
-                  <input id="memory-limit" type="number" min="1" step="1" value="512" />
+                  <input
+                    id="memory-limit"
+                    type="number"
+                    min="1"
+                    step="1"
+                    value="512"
+                  />
                 </div>
                 <div class="field-block">
                   <label for="resize-edge">Resize long edge (px)</label>
-                  <input id="resize-edge" type="number" min="1" step="1" placeholder="No resize" />
+                  <input
+                    id="resize-edge"
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder="No resize"
+                  />
                 </div>
                 <div class="field-block">
                   <label for="crop">Crop (x, y, width, height)</label>
-                  <input id="crop" type="text" inputmode="numeric" placeholder="e.g. 0, 0, 800, 600" />
+                  <input
+                    id="crop"
+                    type="text"
+                    inputmode="numeric"
+                    placeholder="e.g. 0, 0, 800, 600"
+                  />
                 </div>
                 <div class="field-block">
                   <label for="color-override">Interpret input color as</label>
@@ -243,18 +368,38 @@
                   <label for="demosaic">RAW demosaic</label>
                   <select id="demosaic">
                     <option value="Fast">Fast</option>
-                    <option value="HighQuality">High quality (unsupported)</option>
+                    <option value="HighQuality">
+                      High quality (unsupported)
+                    </option>
                   </select>
-                  <span class="field-hint">High-quality demosaic is unavailable in this Core build.</span>
+                  <span class="field-hint"
+                    >High-quality demosaic is unavailable in this Core
+                    build.</span
+                  >
                 </div>
               </div>
             </details>
 
-            <div class="error-message" id="error-message" role="alert" hidden></div>
-            <button class="primary-button" id="convert-button" type="button" disabled>
+            <div
+              class="error-message"
+              id="error-message"
+              role="alert"
+              hidden
+            ></div>
+            <button
+              class="primary-button"
+              id="convert-button"
+              type="button"
+              disabled
+            >
               Convert image <span aria-hidden="true">→</span>
             </button>
-            <p class="status-message" id="status-message" role="status" aria-live="polite"></p>
+            <p
+              class="status-message"
+              id="status-message"
+              role="status"
+              aria-live="polite"
+            ></p>
           </section>
         </div>
       </main>

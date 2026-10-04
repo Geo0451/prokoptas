@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "build:wasm": "cargo build --manifest-path ../Cargo.toml -p prok-wasm --target wasm32-unknown-unknown --release && wasm-bindgen ../target/wasm32-unknown-unknown/release/prok_wasm.wasm --target web --out-dir pkg --out-name prok_wasm",
+    "build:wasm:mt": "cargo +nightly build --manifest-path ../Cargo.toml -p prok-wasm --target wasm32-unknown-unknown --release --features threads -Z build-std=std,panic_abort --config ../.cargo/wasm-threads.toml --target-dir ../target-wasm-mt && wasm-bindgen ../target-wasm-mt/wasm32-unknown-unknown/release/prok_wasm.wasm --target web --out-dir pkg --out-name prok_wasm && node --input-type=commonjs -e \"require('fs').writeFileSync('pkg/package.json', JSON.stringify({name:'prok_wasm',type:'module',module:'prok_wasm.js',main:'prok_wasm.js',sideEffects:['./snippets/*']}))\"",
+    "build:wasm:opt": "npm run build:wasm && wasm-opt -O3 -all pkg/prok_wasm_bg.wasm -o pkg/prok_wasm_bg.wasm",
     "predev": "npm run build:wasm",
     "dev": "vite --host 127.0.0.1",
-    "prebuild": "npm run build:wasm",
+    "dev:mt": "npm run build:wasm:mt && vite --host 127.0.0.1",
+    "prebuild": "npm run build:wasm:opt",
     "build": "vite build"
   },
   "devDependencies": {

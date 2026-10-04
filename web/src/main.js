@@ -67,15 +67,30 @@ const formats = {
   jxl: { extension: "jxl", label: "JPEG XL" },
 };
 
-let wasm;
+// Formats every modern browser can display itself; previews of these skip WASM.
+const NATIVE_MIME = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  avif: "image/avif",
+  bmp: "image/bmp",
+};
+
+// Worker 0 = real conversions, worker 1 = probing + previews (runs in parallel).
+const WORKER_COUNT = 2;
+const workers = [];
+const capabilities = {};
+let ready = false;
+
 let selectedFile;
 let selectedBytes;
 let detectedFormat;
 let capability = "never";
 let outputBytes;
 let outputName;
-let beforePreviewUrl;
 let afterPreviewUrl;
+let beforeCache; // { key, promise<url> }
+let session = 0; // bumped on file change/clear so stale async work is ignored
 let zoomLevel = 1;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 64;
@@ -83,6 +98,50 @@ let panX = 0;
 let panY = 0;
 let activeDrag;
 let spaceHeld = false;
+
+/* ---------- worker plumbing ---------- */
+
+function spawnWorker(index) {
+  const worker = new Worker(new URL("./worker.js", import.meta.url), {
+    type: "module",
+    name: index === 0 ? "convert" : "preview",
+  });
+  const entry = { worker, pending: new Map(), nextId: 1 };
+  worker.onmessage = ({ data }) => {
+    const pending = entry.pending.get(data.id);
+    if (!pending) return;
+    entry.pending.delete(data.id);
+    if ("error" in data) pending.reject(data.error);
+    else pending.resolve(data.result);
+  };
+  worker.onerror = (event) => {
+    const error = {
+      code: "worker_error",
+      message: event.message || "Worker failed to load",
+    };
+    for (const pending of entry.pending.values()) pending.reject(error);
+    entry.pending.clear();
+  };
+  return entry;
+}
+
+function callWorker(index, fn, args = []) {
+  const entry = workers[index];
+  const id = entry.nextId++;
+  return new Promise((resolve, reject) => {
+    entry.pending.set(id, { resolve, reject });
+    entry.worker.postMessage({ id, fn, args });
+  }).catch((error) => {
+    // A wasm trap (panic=abort) can leave the instance unusable; start fresh.
+    if (error?.code === "internal_error" && workers[index] === entry) {
+      entry.worker.terminate();
+      workers[index] = spawnWorker(index);
+    }
+    throw error;
+  });
+}
+
+/* ---------- ui helpers ---------- */
 
 function setStatus(message = "") {
   elements.status.textContent = message;
@@ -95,9 +154,16 @@ function setError(error) {
     return;
   }
   const code = typeof error === "object" && error.code ? `${error.code}: ` : "";
-  const message = typeof error === "object" && error.message ? error.message : String(error);
+  const message =
+    typeof error === "object" && error.message ? error.message : String(error);
   elements.error.textContent = `${code}${message}`;
   elements.error.hidden = false;
+}
+
+function errorMessage(error) {
+  return typeof error === "object" && error?.message
+    ? error.message
+    : String(error);
 }
 
 function formatSize(bytes) {
@@ -107,22 +173,26 @@ function formatSize(bytes) {
 }
 
 function updateCapability() {
-  if (!wasm) return;
+  if (!ready) return;
   const target = elements.target.value;
-  try {
-    setError(null);
-    capability = wasm.losslessCapability(target);
+  const reported = capabilities[target];
+  setError(null);
+  if (reported) {
+    capability = reported;
     elements.capability.textContent = {
       always: "This format is lossless-only",
       never: "Lossy only · no true lossless encoder",
       configurable: "Lossy and lossless supported",
     }[capability];
     elements.capabilityIndicator.className = `capability-indicator ${capability}`;
-  } catch (error) {
+  } else {
     capability = "never";
     elements.capability.textContent = "Encoder unavailable for this target";
     elements.capabilityIndicator.className = "capability-indicator never";
-    setError(error);
+    setError({
+      code: "unsupported_format",
+      message: `No encoder reported for ${target}.`,
+    });
   }
   if (capability === "always") elements.compression.value = "lossless";
   if (capability === "never") elements.compression.value = "lossy";
@@ -133,15 +203,22 @@ function updateCapability() {
 
 function updateControlAvailability() {
   const target = elements.target.value;
-  const lossless = capability === "always" || elements.compression.value === "lossless";
+  const lossless =
+    capability === "always" || elements.compression.value === "lossless";
   elements.quality.disabled = lossless;
   elements.qualityOutput.textContent = elements.quality.value;
   elements.chromaBlock.hidden = target !== "jpeg";
   elements.chroma.disabled = target !== "jpeg" || lossless;
   elements.bitdepth.querySelector('option[value="Ten"]').disabled = true;
   elements.bitdepth.querySelector('option[value="Twelve"]').disabled = true;
-  elements.bitdepth.querySelector('option[value="Sixteen"]').disabled = !["png", "tiff"].includes(target);
-  if (!["png", "tiff"].includes(target) && elements.bitdepth.value === "Sixteen") {
+  elements.bitdepth.querySelector('option[value="Sixteen"]').disabled = ![
+    "png",
+    "tiff",
+  ].includes(target);
+  if (
+    !["png", "tiff"].includes(target) &&
+    elements.bitdepth.value === "Sixteen"
+  ) {
     elements.bitdepth.value = "Eight";
   }
   elements.pngFilterBlock.hidden = target !== "png";
@@ -163,7 +240,9 @@ function updatePresetAvailability() {
   const target = elements.target.value;
   const available = {
     "web-optimized": ["webp", "avif"].includes(target),
-    "max-quality-archive": ["png", "tiff", "bmp", "webp", "jxl"].includes(target),
+    "max-quality-archive": ["png", "tiff", "bmp", "webp", "jxl"].includes(
+      target,
+    ),
     "social-media": target === "jpeg",
   };
   for (const option of elements.preset.options) {
@@ -171,9 +250,11 @@ function updatePresetAvailability() {
   }
   if (elements.preset.value !== "none" && !available[elements.preset.value]) {
     elements.preset.value = "none";
-    elements.presetHint.textContent = "That preset is not available for this target.";
+    elements.presetHint.textContent =
+      "That preset is not available for this target.";
   } else {
-    elements.presetHint.textContent = "Presets set Core encode options; all use the same conversion path.";
+    elements.presetHint.textContent =
+      "Presets set Core encode options; all use the same conversion path.";
   }
 }
 
@@ -192,7 +273,9 @@ function applyPreset() {
     elements.compression.value = "lossless";
     elements.quality.value = "75";
     elements.effort.value = "10";
-    elements.bitdepth.value = ["png", "tiff"].includes(target) ? "Sixteen" : "Eight";
+    elements.bitdepth.value = ["png", "tiff"].includes(target)
+      ? "Sixteen"
+      : "Eight";
     elements.keepExif.checked = ["png", "webp"].includes(target);
     elements.keepXmp.checked = target === "webp";
   } else if (preset === "social-media") {
@@ -204,58 +287,29 @@ function applyPreset() {
   updateCapability();
 }
 
-async function selectFile(file) {
-  if (!file) return;
-  clearPreviews();
-  setError(null);
-  elements.result.hidden = true;
-  elements.compareStage.classList.remove("has-result");
-  elements.compareStage.setAttribute("role", "img");
-  elements.compareStage.setAttribute("tabindex", "-1");
-  elements.compareStage.setAttribute("aria-disabled", "true");
-  resetZoom();
-  elements.dropzone.hidden = true;
-  setStatus("Reading file…");
-  selectedFile = file;
-  selectedBytes = new Uint8Array(await file.arrayBuffer());
-  detectedFormat = wasm?.probeFormat(selectedBytes) ?? null;
-  elements.fileName.textContent = file.name;
-  elements.fileMeta.textContent = `${formatSize(file.size)} · ${file.type || "image file"}`;
-  elements.inputFormat.textContent = detectedFormat || "unknown";
-  elements.fileSummary.hidden = false;
-  elements.clear.disabled = false;
-  elements.convert.disabled = !detectedFormat || !wasm;
-  if (detectedFormat) {
-    try {
-      beforePreviewUrl = createPreviewUrl(
-        wasm.convert(selectedBytes, "png", decodeOptions(), previewEncodeOptions()),
-      );
-      elements.beforePreview.src = beforePreviewUrl;
-      elements.comparePanel.hidden = false;
-      updateComparison(50);
-      setStatus(`Detected ${detectedFormat.toUpperCase()} input.`);
-    } catch (error) {
-      elements.comparePanel.hidden = true;
-      setStatus("");
-      setError(error);
-    }
-  } else {
-    elements.comparePanel.hidden = true;
-    setStatus("");
-    setError({ code: "unsupported_format", message: "Core could not identify this image format." });
-  }
-}
+/* ---------- options ---------- */
 
 function encodeOptions() {
-  const compression = elements.compression.value === "lossless"
-    ? "Lossless"
-    : { Lossy: { quality: Number(elements.quality.value) } };
+  const compression =
+    elements.compression.value === "lossless"
+      ? "Lossless"
+      : { Lossy: { quality: Number(elements.quality.value) } };
   const cropText = elements.crop.value.trim();
   let crop = null;
   if (cropText) {
-    const values = cropText.split(/[\s,]+/).filter(Boolean).map(Number);
-    if (values.length !== 4 || values.some((value) => !Number.isInteger(value) || value < 0)) {
-      throw { code: "invalid_options", message: "Crop must be four non-negative integers: x, y, width, height." };
+    const values = cropText
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (
+      values.length !== 4 ||
+      values.some((value) => !Number.isInteger(value) || value < 0)
+    ) {
+      throw {
+        code: "invalid_options",
+        message:
+          "Crop must be four non-negative integers: x, y, width, height.",
+      };
     }
     crop = { x: values[0], y: values[1], width: values[2], height: values[3] };
   }
@@ -272,7 +326,9 @@ function encodeOptions() {
       iptc: false,
       xmp: elements.keepXmp.checked,
     },
-    resize_long_edge: elements.resizeEdge.value ? Number(elements.resizeEdge.value) : null,
+    resize_long_edge: elements.resizeEdge.value
+      ? Number(elements.resizeEdge.value)
+      : null,
     crop,
   };
 }
@@ -283,61 +339,10 @@ function decodeOptions() {
     color_space_override: elements.colorOverride.value || null,
     auto_rotate: elements.autoRotate.checked,
     demosaic_quality: elements.demosaic.value,
-    memory_limit_mb: elements.memoryLimit.value ? Number(elements.memoryLimit.value) : null,
+    memory_limit_mb: elements.memoryLimit.value
+      ? Number(elements.memoryLimit.value)
+      : null,
   };
-}
-
-async function convert() {
-  if (!selectedBytes || !wasm) return;
-  clearPreviews();
-  setError(null);
-  elements.convert.disabled = true;
-  elements.result.hidden = true;
-  elements.comparePanel.hidden = true;
-  setStatus("Converting locally…");
-  try {
-    const target = elements.target.value;
-    const decode = decodeOptions();
-    const options = encodeOptions();
-    const result = wasm.convert(selectedBytes, target, decode, options);
-    outputBytes = result instanceof Uint8Array ? result : new Uint8Array(result);
-    outputName = `${selectedFile.name.replace(/\.[^.]+$/, "")}.${formats[target].extension}`;
-    elements.resultMeta.textContent = `${formats[target].label} · ${formatSize(outputBytes.byteLength)}`;
-    elements.result.hidden = false;
-    try {
-      beforePreviewUrl = createPreviewUrl(
-        wasm.convert(selectedBytes, "png", decode, previewEncodeOptions()),
-      );
-      afterPreviewUrl = createPreviewUrl(
-        wasm.convert(
-          outputBytes,
-          "png",
-          { auto_rotate: true, memory_limit_mb: decode.memory_limit_mb },
-          previewEncodeOptions(),
-        ),
-      );
-      elements.beforePreview.src = beforePreviewUrl;
-      elements.afterPreview.src = afterPreviewUrl;
-      elements.comparePanel.hidden = false;
-      elements.comparePanel.classList.add("comparing");
-      elements.compareStage.classList.add("has-result");
-      elements.compareStage.setAttribute("role", "slider");
-      elements.compareStage.setAttribute("tabindex", "0");
-      elements.compareStage.setAttribute("aria-disabled", "false");
-      resetZoom();
-      updateComparison();
-      setStatus("Ready. Drag the divider to compare the converted result.");
-    } catch (previewError) {
-      clearPreviews();
-      elements.comparePanel.hidden = true;
-      setStatus(`Converted. Preview unavailable: ${errorMessage(previewError)}`);
-    }
-  } catch (error) {
-    setStatus("");
-    setError(error);
-  } finally {
-    elements.convert.disabled = !detectedFormat;
-  }
 }
 
 function previewEncodeOptions() {
@@ -348,27 +353,231 @@ function previewEncodeOptions() {
   };
 }
 
-function createPreviewUrl(bytes) {
-  const preview = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  return URL.createObjectURL(new Blob([preview], { type: "image/png" }));
+/* ---------- previews ---------- */
+
+function canDisplay(url) {
+  const image = new Image();
+  image.src = url;
+  return image.decode().then(
+    () => true,
+    () => false,
+  );
 }
 
-function clearPreviews() {
-  if (beforePreviewUrl) URL.revokeObjectURL(beforePreviewUrl);
-  if (afterPreviewUrl) URL.revokeObjectURL(afterPreviewUrl);
-  beforePreviewUrl = undefined;
-  afterPreviewUrl = undefined;
+// Browser-native formats are shown directly (no WASM work). Everything else,
+// or anything the browser fails to decode, goes through Core -> PNG in a worker.
+async function makePreview(bytes, format, decode, workerIndex) {
+  const mime = NATIVE_MIME[format];
+  const nativeOk = mime && decode.auto_rotate && !decode.color_space_override;
+  if (nativeOk) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    if (await canDisplay(url)) return url;
+    URL.revokeObjectURL(url);
+  }
+  const png = await callWorker(workerIndex, "convert", [
+    bytes,
+    "png",
+    decode,
+    previewEncodeOptions(),
+  ]);
+  return URL.createObjectURL(new Blob([png], { type: "image/png" }));
+}
+
+function getBeforePreview(decode) {
+  const key = JSON.stringify(decode);
+  if (beforeCache?.key === key) return beforeCache.promise;
+  releaseBefore();
+  const promise = makePreview(selectedBytes, detectedFormat, decode, 1);
+  const entry = { key, promise };
+  beforeCache = entry;
+  promise.catch(() => {
+    if (beforeCache === entry) beforeCache = undefined;
+  });
+  return promise;
+}
+
+function releaseBefore() {
+  const old = beforeCache;
+  beforeCache = undefined;
+  old?.promise.then(
+    (url) => URL.revokeObjectURL(url),
+    () => {},
+  );
+}
+
+function clearBefore() {
+  releaseBefore();
   elements.beforePreview.removeAttribute("src");
+}
+
+function clearAfter() {
+  if (afterPreviewUrl) URL.revokeObjectURL(afterPreviewUrl);
+  afterPreviewUrl = undefined;
   elements.afterPreview.removeAttribute("src");
   elements.compareStage.classList.remove("has-result");
   elements.comparePanel.classList.remove("comparing");
+  elements.compareStage.setAttribute("role", "img");
+  elements.compareStage.setAttribute("tabindex", "-1");
+  elements.compareStage.setAttribute("aria-disabled", "true");
 }
 
-function errorMessage(error) {
-  return typeof error === "object" && error?.message ? error.message : String(error);
+/* ---------- file selection + conversion ---------- */
+
+async function selectFile(file) {
+  if (!file) return;
+  const current = ++session;
+  clearBefore();
+  clearAfter();
+  setError(null);
+  elements.result.hidden = true;
+  elements.convert.disabled = true;
+  resetZoom();
+  elements.dropzone.hidden = true;
+  setStatus("Reading file…");
+  selectedFile = file;
+  selectedBytes = undefined;
+  detectedFormat = undefined;
+  outputBytes = undefined;
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (current !== session) return;
+  selectedBytes = bytes;
+
+  let format = null;
+  if (ready) {
+    try {
+      format = (await callWorker(1, "probeFormat", [bytes])) || null;
+    } catch (error) {
+      setError(error);
+    }
+    if (current !== session) return;
+  }
+  detectedFormat = format || undefined;
+
+  elements.fileName.textContent = file.name;
+  elements.fileMeta.textContent = `${formatSize(file.size)} · ${file.type || "image file"}`;
+  elements.inputFormat.textContent = detectedFormat || "unknown";
+  elements.fileSummary.hidden = false;
+  elements.clear.disabled = false;
+  elements.convert.disabled = !detectedFormat || !ready;
+
+  if (!ready) {
+    elements.comparePanel.hidden = true;
+    setStatus("Waiting for Core to finish starting…");
+    return;
+  }
+  if (!detectedFormat) {
+    elements.comparePanel.hidden = true;
+    setStatus("");
+    setError({
+      code: "unsupported_format",
+      message: "Core could not identify this image format.",
+    });
+    return;
+  }
+
+  setStatus(
+    `Detected ${detectedFormat.toUpperCase()} input. Rendering preview…`,
+  );
+  try {
+    const url = await getBeforePreview(decodeOptions());
+    if (current !== session) return;
+    elements.beforePreview.src = url;
+    elements.comparePanel.hidden = false;
+    updateComparison(50);
+    setStatus(`Detected ${detectedFormat.toUpperCase()} input.`);
+  } catch (error) {
+    if (current !== session) return;
+    elements.comparePanel.hidden = true;
+    setStatus("");
+    setError(error);
+  }
 }
 
-function updateComparison(beforePercent = Number(elements.compareStage.dataset.split || 50)) {
+async function convert() {
+  if (!selectedBytes || !ready || !detectedFormat) return;
+  const current = session;
+  clearAfter();
+  setError(null);
+  elements.convert.disabled = true;
+  elements.result.hidden = true;
+  setStatus("Converting locally…");
+  try {
+    const target = elements.target.value;
+    const decode = decodeOptions();
+    const options = encodeOptions();
+
+    // Start the "before" preview on the second worker while the real conversion runs.
+    const beforePromise = getBeforePreview(decode);
+    beforePromise.catch(() => {});
+
+    const started = performance.now();
+    const result = await callWorker(0, "convert", [
+      selectedBytes,
+      target,
+      decode,
+      options,
+    ]);
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    if (current !== session) return;
+    outputBytes =
+      result instanceof Uint8Array ? result : new Uint8Array(result);
+    outputName = `${selectedFile.name.replace(/\.[^.]+$/, "")}.${formats[target].extension}`;
+    elements.resultMeta.textContent = `${formats[target].label} · ${formatSize(outputBytes.byteLength)} · ${seconds}s`;
+    elements.result.hidden = false;
+    setStatus("Rendering preview…");
+
+    try {
+      const [beforeUrl, afterUrl] = await Promise.all([
+        beforePromise,
+        makePreview(
+          outputBytes,
+          target,
+          {
+            auto_rotate: true,
+            color_space_override: null,
+            memory_limit_mb: decode.memory_limit_mb,
+          },
+          1,
+        ),
+      ]);
+      if (current !== session) {
+        URL.revokeObjectURL(afterUrl);
+        return;
+      }
+      afterPreviewUrl = afterUrl;
+      elements.beforePreview.src = beforeUrl;
+      elements.afterPreview.src = afterUrl;
+      elements.comparePanel.hidden = false;
+      elements.comparePanel.classList.add("comparing");
+      elements.compareStage.classList.add("has-result");
+      elements.compareStage.setAttribute("role", "slider");
+      elements.compareStage.setAttribute("tabindex", "0");
+      elements.compareStage.setAttribute("aria-disabled", "false");
+      resetZoom();
+      updateComparison();
+      setStatus("Ready. Drag the divider to compare the converted result.");
+    } catch (previewError) {
+      if (current !== session) return;
+      clearAfter();
+      setStatus(
+        `Converted. Preview unavailable: ${errorMessage(previewError)}`,
+      );
+    }
+  } catch (error) {
+    if (current !== session) return;
+    setStatus("");
+    setError(error);
+  } finally {
+    if (current === session) elements.convert.disabled = !detectedFormat;
+  }
+}
+
+/* ---------- comparison + zoom ---------- */
+
+function updateComparison(
+  beforePercent = Number(elements.compareStage.dataset.split || 50),
+) {
   beforePercent = Math.max(0, Math.min(100, Math.round(beforePercent)));
   const afterPercent = 100 - beforePercent;
   elements.compareStage.dataset.split = String(beforePercent);
@@ -386,7 +595,9 @@ function moveComparisonTo(clientX) {
   const bounds = elements.compareStage.getBoundingClientRect();
   if (bounds.width === 0) return;
   const centerX = bounds.left + bounds.width / 2 + panX;
-  updateComparison(50 + ((clientX - centerX) / (bounds.width * zoomLevel)) * 100);
+  updateComparison(
+    50 + ((clientX - centerX) / (bounds.width * zoomLevel)) * 100,
+  );
 }
 
 function clampPan() {
@@ -410,7 +621,10 @@ function updateZoom() {
   elements.zoomOutput.textContent = `${Math.round(zoomLevel * 100)}%`;
   elements.zoomOut.disabled = zoomLevel <= MIN_ZOOM;
   elements.zoomIn.disabled = zoomLevel >= MAX_ZOOM;
-  elements.compareStage.classList.toggle("panning", Boolean(activeDrag?.mode === "pan"));
+  elements.compareStage.classList.toggle(
+    "panning",
+    Boolean(activeDrag?.mode === "pan"),
+  );
   updateDividerPosition();
 }
 
@@ -419,7 +633,8 @@ function updateDividerPosition() {
   const bounds = elements.compareStage.getBoundingClientRect();
   if (bounds.width === 0) return;
   const split = Number(elements.compareStage.dataset.split || 50) / 100;
-  const dividerX = bounds.width / 2 + panX + (split - 0.5) * bounds.width * zoomLevel;
+  const dividerX =
+    bounds.width / 2 + panX + (split - 0.5) * bounds.width * zoomLevel;
   elements.compareDivider.style.setProperty("--divider-x", `${dividerX}px`);
 }
 
@@ -459,7 +674,9 @@ function download() {
 }
 
 function clearFile() {
-  clearPreviews();
+  session++;
+  clearBefore();
+  clearAfter();
   resetZoom();
   selectedFile = undefined;
   selectedBytes = undefined;
@@ -476,6 +693,8 @@ function clearFile() {
   setStatus("");
 }
 
+/* ---------- events ---------- */
+
 elements.browse.addEventListener("click", () => elements.input.click());
 elements.dropzone.addEventListener("click", (event) => {
   if (event.target.closest("button")) return;
@@ -487,12 +706,16 @@ elements.dropzone.addEventListener("keydown", (event) => {
     elements.input.click();
   }
 });
-elements.input.addEventListener("change", () => selectFile(elements.input.files?.[0]));
+elements.input.addEventListener("change", () =>
+  selectFile(elements.input.files?.[0]),
+);
 elements.dropzone.addEventListener("dragover", (event) => {
   event.preventDefault();
   elements.dropzone.classList.add("dragging");
 });
-elements.dropzone.addEventListener("dragleave", () => elements.dropzone.classList.remove("dragging"));
+elements.dropzone.addEventListener("dragleave", () =>
+  elements.dropzone.classList.remove("dragging"),
+);
 elements.dropzone.addEventListener("drop", (event) => {
   event.preventDefault();
   elements.dropzone.classList.remove("dragging");
@@ -501,11 +724,18 @@ elements.dropzone.addEventListener("drop", (event) => {
 elements.clear.addEventListener("click", clearFile);
 elements.target.addEventListener("change", () => {
   elements.preset.value = "none";
+  // AVIF "effort" is really speed (higher = faster); 8 is a good default.
+  elements.effort.value = elements.target.value === "avif" ? "8" : "5";
+  elements.effortOutput.textContent = elements.effort.value;
   updateCapability();
 });
 elements.compression.addEventListener("change", updateControlAvailability);
-elements.quality.addEventListener("input", () => { elements.qualityOutput.textContent = elements.quality.value; });
-elements.effort.addEventListener("input", () => { elements.effortOutput.textContent = elements.effort.value; });
+elements.quality.addEventListener("input", () => {
+  elements.qualityOutput.textContent = elements.quality.value;
+});
+elements.effort.addEventListener("input", () => {
+  elements.effortOutput.textContent = elements.effort.value;
+});
 elements.preset.addEventListener("change", applyPreset);
 elements.convert.addEventListener("click", convert);
 elements.download.addEventListener("click", download);
@@ -553,17 +783,22 @@ elements.compareStage.addEventListener("pointercancel", () => {
   activeDrag = undefined;
   updateZoom();
 });
-elements.compareStage.addEventListener("wheel", (event) => {
-  if (!elements.compareStage.classList.contains("has-result")) return;
-  event.preventDefault();
-  const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE
-    ? event.deltaY * 16
-    : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-      ? event.deltaY * elements.compareStage.clientHeight
-      : event.deltaY;
-  const factor = Math.exp(-delta * 0.0015);
-  setZoom(zoomLevel * factor, event.clientX, event.clientY);
-}, { passive: false });
+elements.compareStage.addEventListener(
+  "wheel",
+  (event) => {
+    if (!elements.compareStage.classList.contains("has-result")) return;
+    event.preventDefault();
+    const delta =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? event.deltaY * 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? event.deltaY * elements.compareStage.clientHeight
+          : event.deltaY;
+    const factor = Math.exp(-delta * 0.0015);
+    setZoom(zoomLevel * factor, event.clientX, event.clientY);
+  },
+  { passive: false },
+);
 elements.compareStage.addEventListener("keydown", (event) => {
   if (!elements.compareStage.classList.contains("has-result")) return;
   const current = Number(elements.compareStage.dataset.split || 50);
@@ -586,35 +821,53 @@ elements.zoomIn.addEventListener("click", () => setZoom(zoomLevel * 1.2));
 elements.zoomFit.addEventListener("click", resetZoom);
 window.addEventListener("keydown", (event) => {
   const target = event.target;
-  const interactive = target instanceof HTMLElement && (
-    target.isContentEditable ||
-    ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName) ||
-    target.closest('[role="button"]')
-  );
+  const interactive =
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName) ||
+      target.closest('[role="button"]'));
   if (event.code === "Space" && !interactive && !event.repeat) {
     spaceHeld = true;
-    if (zoomLevel > 1 && elements.compareStage.classList.contains("has-result")) event.preventDefault();
+    if (zoomLevel > 1 && elements.compareStage.classList.contains("has-result"))
+      event.preventDefault();
   }
 });
 window.addEventListener("keyup", (event) => {
   if (event.code === "Space") spaceHeld = false;
 });
 
+/* ---------- startup ---------- */
+
 async function initializeWasm() {
   try {
-    const bindings = await import("../pkg/prok_wasm.js");
-    await bindings.default();
-    wasm = bindings;
+    for (let index = 0; index < WORKER_COUNT; index++)
+      workers.push(spawnWorker(index));
+    const [info] = await Promise.all([
+      callWorker(0, "info"),
+      callWorker(1, "info"),
+    ]);
+    await Promise.all(
+      Object.keys(formats).map(async (target) => {
+        try {
+          capabilities[target] = await callWorker(0, "losslessCapability", [
+            target,
+          ]);
+        } catch (error) {
+          console.error(error);
+        }
+      }),
+    );
+    ready = true;
     elements.runtimeDot.classList.add("ready");
-    elements.runtimeLabel.textContent = `Core ${wasm.version()} ready`;
+    elements.runtimeLabel.textContent = `Core ${info.version} ready · ${info.threads} thread${info.threads === 1 ? "" : "s"}`;
     updateCapability();
-    elements.convert.disabled = !selectedBytes || !detectedFormat;
+    if (selectedFile) selectFile(selectedFile);
   } catch (error) {
     elements.runtimeDot.classList.add("failed");
     elements.runtimeLabel.textContent = "WASM package unavailable";
     setError({
-      code: "wasm_unavailable",
-      message: "Build the WASM package with npm run build:wasm, then reload this page.",
+      code: error?.code || "wasm_unavailable",
+      message: `Core failed to start: ${errorMessage(error)}`,
     });
     console.error(error);
   }

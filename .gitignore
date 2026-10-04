@@ -2,6 +2,7 @@
 *.wasm
 
 /web/node_modules
+target-wasm-mt/
 
 
 prokoptas-technical-spec(4).md
