@@ -63,16 +63,20 @@ impl Encoder for JxlEncoder {
     fn encode_native(&self, image: &DecodedImage, options: &EncodeOptions) -> Result<Vec<u8>> {
         options.validate(self)?;
         let rgba = rgba_to_rgba8(image)?;
+        // jxl-oxide (our decoder) cannot read the encoder's alpha channel or its default
+        // ANS lossless stream once an image spans more than one 256px group. Both are valid
+        // for libjxl, but we want our own output to round-trip, so: drop alpha when every
+        // pixel is opaque (the common case) and use prefix-coded lossless streams.
+        let (pixels, layout) = match opaque_rgb(&rgba) {
+            Some(rgb) => (rgb, jxl_encoder::PixelLayout::Rgb8),
+            None => (rgba, jxl_encoder::PixelLayout::Rgba8),
+        };
 
         let output = match options.compression {
             crate::Compression::Lossless => jxl_encoder::LosslessConfig::new()
                 .with_effort(options.effort.min(10))
-                .encode(
-                    &rgba,
-                    image.width,
-                    image.height,
-                    jxl_encoder::PixelLayout::Rgba8,
-                )
+                .with_ans(false)
+                .encode(&pixels, image.width, image.height, layout)
                 .map_err(|error| Error::EncodingFailed {
                     message: error.to_string(),
                 })?,
@@ -84,12 +88,7 @@ impl Encoder for JxlEncoder {
                     .with_gaborish(options.jxl_gaborish);
 
                 config
-                    .encode(
-                        &rgba,
-                        image.width,
-                        image.height,
-                        jxl_encoder::PixelLayout::Rgba8,
-                    )
+                    .encode(&pixels, image.width, image.height, layout)
                     .map_err(|error| Error::EncodingFailed {
                         message: error.to_string(),
                     })?
@@ -125,6 +124,18 @@ fn enforce_memory_limit(width: u32, height: u32, limit_mb: Option<u64>) -> Resul
     Ok(())
 }
 
+/// Returns tightly packed RGB when every pixel is fully opaque.
+fn opaque_rgb(rgba: &[u8]) -> Option<Vec<u8>> {
+    if rgba.chunks_exact(4).any(|pixel| pixel[3] != u8::MAX) {
+        return None;
+    }
+    let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
+    for pixel in rgba.chunks_exact(4) {
+        rgb.extend_from_slice(&pixel[..3]);
+    }
+    Some(rgb)
+}
+
 fn rgba_to_rgba8(image: &DecodedImage) -> Result<Vec<u8>> {
     let PixelBuffer::Rgba8(pixels) = &image.pixels else {
         return Err(Error::InvalidOptions {
@@ -151,6 +162,61 @@ mod tests {
             BitDepth::Eight,
         )
         .expect("valid image")
+    }
+
+    fn gradient(width: u32, height: u32) -> DecodedImage {
+        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                pixels.extend_from_slice(&[
+                    (x * 255 / width) as u8,
+                    (y * 255 / height) as u8,
+                    ((x + y) % 251) as u8,
+                    255,
+                ]);
+            }
+        }
+        DecodedImage::new(
+            PixelBuffer::rgba8(pixels, width, height).expect("valid gradient pixels"),
+            width,
+            height,
+            ColorSpace::Srgb,
+            BitDepth::Eight,
+        )
+        .expect("valid gradient image")
+    }
+
+    #[test]
+    fn jxl_output_wider_than_one_group_round_trips_through_our_decoder() {
+        // 300px is wider than one 256px JXL group; 2x1 fixtures never exercised this.
+        let source = gradient(300, 200);
+        let lossless = JxlEncoder
+            .encode(
+                &source,
+                &crate::EncodeOptions {
+                    compression: Compression::Lossless,
+                    ..crate::EncodeOptions::default()
+                },
+            )
+            .expect("lossless JXL encodes");
+        let decoded = JxlDecoder
+            .decode(&lossless, &crate::DecodeOptions::default())
+            .expect("our decoder reads lossless JXL");
+        assert_eq!(decoded.pixels, source.pixels);
+
+        let lossy = JxlEncoder
+            .encode(
+                &source,
+                &crate::EncodeOptions {
+                    compression: Compression::Lossy { quality: 82 },
+                    ..crate::EncodeOptions::default()
+                },
+            )
+            .expect("lossy JXL encodes");
+        let decoded = JxlDecoder
+            .decode(&lossy, &crate::DecodeOptions::default())
+            .expect("our decoder reads lossy JXL");
+        assert_eq!((decoded.width, decoded.height), (300, 200));
     }
 
     #[test]

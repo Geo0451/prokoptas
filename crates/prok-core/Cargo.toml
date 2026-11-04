@@ -14,7 +14,7 @@ image = { version = "0.25" }
 serde = { version = "1", features = ["derive"] }
 image-webp = "0.2.4"
 zenwebp = "0.4.4"
-zenavif = { version = "0.1.6", features = ["encode"] }
+zenavif = { version = "0.1.6", features = ["encode-threading"] }
 zenpixels = "0.2.16"
 almost-enough = "0.4.4"
 jxl-oxide = { version = "0.12", features = ["image"] }

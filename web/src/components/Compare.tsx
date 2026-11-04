@@ -1,0 +1,177 @@
+import { useEffect, useRef, useState } from "react";
+import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
+import { Button } from "@/components/ui/button";
+import { getMotion } from "@/lib/motion";
+import { cn } from "@/lib/utils";
+
+const MIN = 1;
+const MAX = 64;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+type Drag = { mode: "pan"; sx: number; sy: number; px: number; py: number } | { mode: "compare" };
+type Props = { beforeUrl: string; afterUrl: string | null };
+
+export function Compare({ beforeUrl, afterUrl }: Props) {
+  const stage = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const space = useRef(false);
+  const scale = useMotionValue(1);
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  const split = useMotionValue(50);
+  const [pct, setPct] = useState(50);
+  const [zoom, setZoom] = useState(1);
+  const [ratio, setRatio] = useState(4 / 3);
+  const reduced = useReducedMotion();
+  const tokens = getMotion();
+  const hasResult = Boolean(afterUrl);
+
+  const clip = useTransform(split, (v) => `inset(0 0 0 ${v}%)`);
+  const dividerLeft = useTransform(split, (v) => `${v}%`);
+  const inverse = useTransform(scale, (v) => 1 / v);
+  const percent = useTransform(scale, (v) => `${Math.round(v * 100)}%`);
+  useMotionValueEvent(split, "change", (v) => setPct(Math.round(v)));
+  useMotionValueEvent(scale, "change", (v) => setZoom(v));
+
+  const stopAll = () => { scale.stop(); x.stop(); y.stop(); };
+
+  const place = (nz: number, nx: number, ny: number, smooth: boolean) => {
+    const r = stage.current?.getBoundingClientRect();
+    if (!r) return;
+    const mx = Math.max(0, ((nz - 1) * r.width) / 2);
+    const my = Math.max(0, ((nz - 1) * r.height) / 2);
+    const tx = clamp(nx, -mx, mx);
+    const ty = clamp(ny, -my, my);
+    if (smooth && !reduced) {
+      const options = { duration: tokens.base, ease: tokens.easeOut };
+      animate(scale, nz, options); animate(x, tx, options); animate(y, ty, options);
+    } else {
+      scale.set(nz); x.set(tx); y.set(ty);
+    }
+  };
+
+  const zoomBy = (factor: number, ax?: number, ay?: number, smooth = false) => {
+    const r = stage.current?.getBoundingClientRect();
+    if (!r) return;
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const z = scale.get();
+    const nz = clamp(z * factor, MIN, MAX);
+    const px = (ax ?? cx) - cx;
+    const py = (ay ?? cy) - cy;
+    place(nz, px - ((px - x.get()) / z) * nz, py - ((py - y.get()) / z) * nz, smooth);
+  };
+
+  const moveSplit = (clientX: number) => {
+    const r = layer.current?.getBoundingClientRect();
+    if (r && r.width) split.set(clamp(((clientX - r.left) / r.width) * 100, 0, 100));
+  };
+
+  useEffect(() => {
+    stopAll();
+    place(1, 0, 0, false);
+    split.set(50);
+  }, [beforeUrl, afterUrl]);
+
+  useEffect(() => {
+    const el = stage.current;
+    if (!el || !hasResult) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY;
+      stopAll();
+      zoomBy(Math.exp(-d * 0.0015), e.clientX, e.clientY);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [hasResult]);
+
+  useEffect(() => {
+    const interactive = (t: EventTarget | null) => t instanceof HTMLElement && Boolean(t.closest("input,select,textarea,button,[role=button]"));
+    const down = (e: KeyboardEvent) => { if (e.code === "Space" && !interactive(e.target)) space.current = true; };
+    const up = (e: KeyboardEvent) => { if (e.code === "Space") space.current = false; };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
+  }, []);
+
+  return (
+    <section aria-label="Before and after comparison" className="space-y-3">
+      <div className="flex items-center gap-2 text-xs text-muted">
+        <span className="font-medium text-ink">Canvas</span>
+        <span className="hidden flex-1 sm:block">Scroll to zoom · Shift/Space-drag to pan · up to 64×</span>
+        <span className="flex-1 sm:hidden" />
+        <Button className="px-3 py-1.5 text-sm" aria-label="Zoom out" disabled={zoom <= MIN} onClick={() => zoomBy(1 / 1.2, undefined, undefined, true)}>−</Button>
+        <motion.span aria-live="polite" className="min-w-12 text-center font-mono text-ink">{percent}</motion.span>
+        <Button className="px-3 py-1.5 text-sm" aria-label="Zoom in" disabled={zoom >= MAX} onClick={() => zoomBy(1.2, undefined, undefined, true)}>+</Button>
+        <Button className="px-3 py-1.5 text-sm" disabled={zoom === 1} onClick={() => place(1, 0, 0, true)}>Fit</Button>
+      </div>
+      <div
+        ref={stage}
+        role={hasResult ? "slider" : "img"}
+        tabIndex={hasResult ? 0 : -1}
+        aria-label="Before and after image comparison"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-valuetext={`${pct} percent before, ${100 - pct} percent after`}
+        style={{ aspectRatio: ratio, width: `min(100%, ${70 * ratio}vh)` }}
+        className={cn("relative mx-auto touch-pan-y select-none overflow-hidden rounded-md bg-surface shadow-inset outline-none focus-visible:ring-2 focus-visible:ring-accent", hasResult && "cursor-ew-resize")}
+        onPointerDown={(e) => {
+          if (!hasResult) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          stopAll();
+          if ((space.current || e.shiftKey) && scale.get() > 1) {
+            drag.current = { mode: "pan", sx: e.clientX, sy: e.clientY, px: x.get(), py: y.get() };
+          } else {
+            drag.current = { mode: "compare" };
+            moveSplit(e.clientX);
+          }
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          if (d.mode === "pan") place(scale.get(), d.px + e.clientX - d.sx, d.py + e.clientY - d.sy, false);
+          else moveSplit(e.clientX);
+        }}
+        onPointerUp={() => { drag.current = null; }}
+        onPointerCancel={() => { drag.current = null; }}
+        onKeyDown={(e) => {
+          if (!hasResult) return;
+          const key: Record<string, number> = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 };
+          if (e.key in key) { e.preventDefault(); split.set(clamp(split.get() + key[e.key], 0, 100)); }
+          else if (e.key === "Home") { e.preventDefault(); split.set(0); }
+          else if (e.key === "End") { e.preventDefault(); split.set(100); }
+        }}
+      >
+        <motion.div ref={layer} style={{ x, y, scale }} className="absolute inset-0 origin-center">
+          <img src={beforeUrl} alt="Original image preview" draggable={false} onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || 4 / 3)} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+          {afterUrl && (
+            <>
+              <motion.div style={{ clipPath: clip }} className="absolute inset-0">
+                <img src={afterUrl} alt="Converted image preview" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+              </motion.div>
+              <motion.div
+                style={{ left: dividerLeft, x: "-50%", scaleX: inverse }}
+                className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgb(var(--color-ink)/0.25)]"
+              />
+              <motion.span
+                style={{ left: dividerLeft, x: "-50%", y: "-50%", scale: inverse }}
+                className="pointer-events-none absolute top-1/2 flex h-10 w-7 items-center justify-center gap-1 rounded-full bg-accent shadow-raised-sm"
+              >
+                <span className="h-3 w-0.5 rounded bg-white/90" />
+                <span className="h-3 w-0.5 rounded bg-white/90" />
+              </motion.span>
+            </>
+          )}
+        </motion.div>
+        <span className="absolute left-2 top-2 rounded bg-ink/80 px-1.5 py-0.5 font-mono text-[10px] text-surface">Before</span>
+        {hasResult && <span className="absolute right-2 top-2 rounded bg-ink/80 px-1.5 py-0.5 font-mono text-[10px] text-surface">After</span>}
+      </div>
+      {hasResult && (
+        <p className="flex justify-between text-xs text-muted"><span>Drag divider to compare</span><span className="font-mono text-ink">{pct}% / {100 - pct}%</span></p>
+      )}
+    </section>
+  );
+}

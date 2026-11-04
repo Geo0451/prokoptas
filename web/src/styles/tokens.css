@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Single source of truth for color, radius, shadow, motion.
+   Colors are RGB channels so Tailwind opacity modifiers work. */
+:root {
+  --color-surface: 203 191 174;
+  --color-shadow-light: 235 230 224;
+  --color-shadow-dark: 173 150 117;
+  --color-ink: 30 23 16;
+  --color-muted: 67 55 42;
+  --color-accent: 184 63 21;
+  --color-accent-tint: 198 155 131;
+  --color-accent-ink: 90 27 8;
+  --color-danger: 143 36 29;
+
+  --shadow-raised: 10px 10px 20px rgb(var(--color-shadow-dark)), -10px -10px 20px rgb(var(--color-shadow-light));
+  --shadow-raised-sm: 5px 5px 10px rgb(var(--color-shadow-dark)), -5px -5px 10px rgb(var(--color-shadow-light));
+  --shadow-inset-sm: inset 2px 2px 4px rgb(var(--color-shadow-dark)), inset -2px -2px 4px rgb(var(--color-shadow-light));
+  --shadow-inset: inset 6px 6px 12px rgb(var(--color-shadow-dark)), inset -6px -6px 12px rgb(var(--color-shadow-light));
+
+  --radius-md: 16px;
+  --radius-lg: 28px;
+
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 400ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+}

@@ -2626,6 +2626,7 @@ dependencies = [
  "imgref",
  "loop9",
  "quick-error",
+ "rayon",
  "rgb",
  "zenavif-serialize",
  "zenrav1e",

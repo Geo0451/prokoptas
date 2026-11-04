@@ -1,0 +1,280 @@
+{
+ "tool": "prok_perf",
+ "schema": 1,
+ "kind": "browser-watch",
+ "when": "2026-10-31T18:13:45",
+ "env": {
+  "platform": "Linux-7.2.13-200.fc44.x86_64-x86_64-with-glibc2.43",
+  "python": "3.14.8",
+  "logical_cpus": 12,
+  "cpu_model": "AMD Ryzen 5 7430U with Radeon Graphics",
+  "physical_cores": 6,
+  "governor": "performance",
+  "epp": "performance",
+  "freq_mhz_now": 4341,
+  "freq_mhz_max": 4390,
+  "platform_profile": "performance",
+  "mem_total_mb": 13797,
+  "mem_available_mb": 7101,
+  "loadavg": [
+   0.54,
+   0.62,
+   0.43
+  ],
+  "battery": "Not charging"
+ },
+ "baseline": {
+  "wall": 1.000002933003998,
+  "cpu_s": 0.326235428109883,
+  "avg_cores": 0.3262344712628745,
+  "peak_busy": 0,
+  "mean_busy_active": 0.0,
+  "time_le1_pct": 100.0,
+  "hist_pct": {
+   "0": 100.0
+  },
+  "threads_peak": 1380,
+  "rss_peak_mb": 8614.52734375,
+  "samples": 6,
+  "groups": {
+   "gnome-shell": 0.18811771405494151,
+   "gnome-system-mo": 0.03,
+   "DOM Worker": 0.022078476036627673,
+   "nautilus": 0.02,
+   "KMS thread": 0.016039238018313834,
+   "gnome-shel:cs": 0.01,
+   "gdbus": 0.01,
+   "zen": 0.01
+  },
+  "timeline": [
+   [
+    0.105,
+    0.344
+   ],
+   [
+    0.247,
+    0.212
+   ],
+   [
+    0.389,
+    0.211
+   ],
+   [
+    0.53,
+    0.848
+   ],
+   [
+    0.673,
+    0.422
+   ],
+   [
+    0.815,
+    0.352
+   ]
+  ]
+ },
+ "runs": [
+  {
+   "config": {
+    "label": "watch"
+   },
+   "runs": [
+    {
+     "wall": 0.8828342939959839,
+     "cpu": 0.7060224303539215,
+     "cores": 0.7997224792415385,
+     "peak_busy": 2,
+     "mean_busy": 1.3324768690117106,
+     "serial_pct": 83.80136420049095,
+     "hist": {
+      "0": 51.3,
+      "1": 32.5,
+      "2": 16.2
+     },
+     "threads_peak": 1385,
+     "rss_mb": 8880.4765625,
+     "groups": {
+      "TaskCon~ller #": 0.44999999999999996,
+      "gnome-shell": 0.172688939645623,
+      "Isolated Web Co": 0.09999999999999999,
+      "Renderer": 0.060000000000000005,
+      "zen": 0.041344469822811494,
+      "WRRende~ckend#": 0.04,
+      "WRScene~ilder#": 0.02,
+      "KMS thread": 0.02
+     },
+     "timeline": [
+      [
+       0.143,
+       1.539
+      ],
+      [
+       0.286,
+       2.517
+      ],
+      [
+       0.429,
+       0.49
+      ],
+      [
+       0.573,
+       1.457
+      ],
+      [
+       0.717,
+       0.487
+      ],
+      [
+       0.859,
+       0.422
+      ],
+      [
+       1.036,
+       0.17
+      ]
+     ],
+     "set": "all browser threads (no worker threads matched)"
+    }
+   ],
+   "summary": {
+    "wall": {
+     "median": 0.8828342939959839,
+     "min": 0.8828342939959839,
+     "max": 0.8828342939959839,
+     "mean": 0.8828342939959839,
+     "stdev": 0.0,
+     "n": 1
+    },
+    "cpu": {
+     "median": 0.7060224303539215,
+     "min": 0.7060224303539215,
+     "max": 0.7060224303539215,
+     "mean": 0.7060224303539215,
+     "stdev": 0.0,
+     "n": 1
+    },
+    "cores": {
+     "median": 0.7997224792415385,
+     "min": 0.7997224792415385,
+     "max": 0.7997224792415385,
+     "mean": 0.7997224792415385,
+     "stdev": 0.0,
+     "n": 1
+    },
+    "rss_mb": {
+     "median": 8880.4765625,
+     "min": 8880.4765625,
+     "max": 8880.4765625,
+     "mean": 8880.4765625,
+     "stdev": 0.0,
+     "n": 1
+    },
+    "peak_busy": 2,
+    "serial_pct": 83.80136420049095,
+    "out_bytes": null,
+    "cv_pct": 0.0
+   },
+   "analysis_all": {
+    "wall": 0.8828342939959839,
+    "cpu_s": 0.9940334094684344,
+    "avg_cores": 1.125956950504413,
+    "peak_busy": 2,
+    "mean_busy_active": 1.3324768690117106,
+    "time_le1_pct": 83.80136420049095,
+    "hist_pct": {
+     "0": 51.3,
+     "1": 32.5,
+     "2": 16.2
+    },
+    "threads_peak": 1385,
+    "rss_peak_mb": 8880.4765625,
+    "samples": 7,
+    "groups": {
+     "TaskCon~ller #": 0.44999999999999996,
+     "gnome-shell": 0.172688939645623,
+     "Isolated Web Co": 0.09999999999999999,
+     "Renderer": 0.060000000000000005,
+     "zen": 0.041344469822811494,
+     "WRRende~ckend#": 0.04,
+     "WRScene~ilder#": 0.02,
+     "KMS thread": 0.02
+    },
+    "timeline": [
+     [
+      0.143,
+      1.539
+     ],
+     [
+      0.286,
+      2.517
+     ],
+     [
+      0.429,
+      0.49
+     ],
+     [
+      0.573,
+      1.457
+     ],
+     [
+      0.717,
+      0.487
+     ],
+     [
+      0.859,
+      0.422
+     ],
+     [
+      1.036,
+      0.17
+     ]
+    ]
+   },
+   "analysis_workers": {
+    "wall": 0.8828342939959839,
+    "cpu_s": 0.0,
+    "avg_cores": 0.0,
+    "peak_busy": 0,
+    "mean_busy_active": 0.0,
+    "time_le1_pct": 100.0,
+    "hist_pct": {
+     "0": 100.0
+    },
+    "threads_peak": 131,
+    "rss_peak_mb": 8880.4765625,
+    "samples": 7,
+    "groups": {},
+    "timeline": [
+     [
+      0.143,
+      0.0
+     ],
+     [
+      0.286,
+      0.0
+     ],
+     [
+      0.429,
+      0.0
+     ],
+     [
+      0.573,
+      0.0
+     ],
+     [
+      0.717,
+      0.0
+     ],
+     [
+      0.859,
+      0.0
+     ],
+     [
+      1.036,
+      0.0
+     ]
+    ]
+   }
+  }
+ ]
+}

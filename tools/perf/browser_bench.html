@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prokoptas browser benchmark</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
+  body { max-width: 980px; margin: 2rem auto; padding: 0 1rem; }
+  fieldset { border: 1px solid #8884; border-radius: 6px; margin: 1rem 0; }
+  label { display: inline-flex; flex-direction: column; margin: .3rem .8rem .3rem 0; font-size: 12px; gap: 2px; }
+  input[type=text], input[type=number] { width: 9rem; padding: 4px; }
+  button { padding: .5rem 1rem; font-size: 14px; }
+  ul { padding-left: 0; list-style: none; } li { margin: .15rem 0; }
+  .ok::before { content: "\2713  "; color: #1a8f3c; } .warn::before { content: "!  "; color: #c27a00; font-weight: 700; }
+  .bad::before { content: "\2717  "; color: #c0262d; font-weight: 700; }
+  pre { background: #8881; padding: .6rem; max-height: 16rem; overflow: auto; }
+  table { border-collapse: collapse; width: 100%; } td, th { padding: 4px 8px; border-bottom: 1px solid #8883; text-align: right; }
+  td:first-child, th:first-child { text-align: left; }
+</style>
+<h1>Prokoptas browser benchmark</h1>
+<p>Runs the real WASM core in fresh Web Workers at several thread counts. Wall time is measured here; CPU use and busy-thread
+counts are measured by <code>prok_perf.py</code>, which samples this browser's threads. Leave the machine idle while it runs.</p>
+
+<fieldset><legend>Preflight</legend><ul id="checks"></ul></fieldset>
+
+<fieldset><legend>Run</legend>
+  <div>Input: <b id="inputinfo">loading...</b> <input type="file" id="file" hidden></div>
+  <label>Formats<input type="text" id="formats" value="avif"></label>
+  <label>Effort / speed<input type="text" id="efforts" value="8"></label>
+  <label>Quality<input type="text" id="quality" value="80"></label>
+  <label>Thread counts<input type="text" id="threads" placeholder="auto"></label>
+  <label>Timed runs<input type="number" id="repeats" value="3" min="1" max="20"></label>
+  <label>Cooldown (s)<input type="number" id="cool" value="2" min="0" max="60"></label>
+  <label><span>Options</span><span><input type="checkbox" id="warm" checked> warm-up run <input type="checkbox" id="lossless"> lossless</span></label>
+  <div><button id="run" disabled>Run benchmark</button> <button id="stop" disabled>Stop</button> <button id="dl" disabled>Download JSON</button></div>
+</fieldset>
+
+<pre id="log"></pre>
+<table id="results"></table>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const log = (m) => { const e = $("log"); e.textContent += m + "\n"; e.scrollTop = e.scrollHeight; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const list = (v) => v.split(",").map((x) => x.trim()).filter(Boolean);
+const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
+const post = async (url, body) => (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+const LOSSLESS_ONLY = ["png", "bmp", "tiff"], LOSSY_ONLY = ["jpeg", "jpg", "avif"];
+
+const WORKER_SRC = `
+import * as core from "${location.origin}/pkg/prok_wasm.js";
+let ready, last;
+const post = (id, result) => postMessage({ id, result });
+self.onmessage = async ({ data: { id, fn, args } }) => {
+  try {
+    if (fn === "init") {
+      ready = (async () => {
+        await core.default();
+        const threaded = typeof core.initThreadPool === "function";
+        if (threaded) await core.initThreadPool(args[0]);
+        return { threads: threaded ? args[0] : 1, threaded, version: core.version() };
+      })();
+      return post(id, await ready);
+    }
+    await ready;
+    if (fn === "convert") {
+      const t0 = performance.now();
+      last = core.convert(...args);
+      return post(id, { ms: performance.now() - t0, bytes: last.byteLength });
+    }
+    if (fn === "verify") {
+      core.convert(last, "png", null, { compression: "Lossless" });
+      return post(id, { ok: true });
+    }
+  } catch (e) {
+    postMessage({ id, error: (e && e.message) || JSON.stringify(e) });
+  }
+};`;
+const workerURL = URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" }));
+
+function rpc(w, fn, args) {
+  return new Promise((resolve, reject) => {
+    const id = Math.random();
+    const onMsg = ({ data }) => { if (data.id !== id) return; cleanup(); data.error ? reject(new Error(data.error)) : resolve(data.result); };
+    const onErr = (e) => { cleanup(); reject(new Error(e.message || "worker failed to load (is the WASM package built?)")); };
+    const cleanup = () => { w.removeEventListener("message", onMsg); w.removeEventListener("error", onErr); };
+    w.addEventListener("message", onMsg); w.addEventListener("error", onErr);
+    w.postMessage({ id, fn, args });
+  });
+}
+
+let status, bytes = null, name = "", stop = false, payload = null;
+
+function check(cls, text) { const li = document.createElement("li"); li.className = cls; li.textContent = text; $("checks").append(li); }
+
+async function setup() {
+  status = await (await fetch("/api/status")).json();
+  check(crossOriginIsolated ? "ok" : "bad", crossOriginIsolated ? "Cross-origin isolated (threads available)" : "NOT cross-origin isolated: threaded WASM cannot run. Open the URL printed by prok_perf.py serve.");
+  check(status.threaded_build ? "ok" : "warn", status.threaded_build ? "Threaded WASM build detected" : "Single-threaded WASM build: only a 1-thread run is possible (build with npm run build:wasm:mt).");
+  check(status.sampler ? "ok" : "warn", status.sampler ? "CPU sampler running" : "CPU sampler OFF (not Linux): only wall times will be recorded.");
+  if (status.sampler) check(status.browser_procs ? "ok" : "bad", status.browser_procs
+    ? `Sampler sees ${status.browser_procs} processes (${status.selection.rss_mb} MB RSS, mode "${status.selection.mode}"), ${status.worker_threads_now} worker threads right now`
+    : "Sampler found no browser process. Restart prok_perf.py with --browser REGEX or --pid PID.");
+  check("ok", `Browser reports ${navigator.hardwareConcurrency} logical CPUs; machine has ${status.cpus}${status.physical ? ` (${status.physical} physical)` : ""}`);
+  status.warnings.forEach((w) => check("warn", w));
+  const t = new Set([1, 2, 4, status.physical, navigator.hardwareConcurrency].filter((x) => x && x <= navigator.hardwareConcurrency));
+  $("threads").placeholder = $("threads").value = status.threaded_build ? [...t].sort((a, b) => a - b).join(",") : "1";
+  if (status.input) {
+    $("inputinfo").textContent = `${status.input.name} (${(status.input.bytes / 1e6).toFixed(1)} MB${status.input.megapixels ? ", " + status.input.megapixels + " MP" : ""}, from the server)`;
+    bytes = new Uint8Array(await (await fetch("/input")).arrayBuffer()); name = status.input.name;
+  } else {
+    $("inputinfo").textContent = "none given: choose a file"; $("file").hidden = false;
+    $("file").onchange = async () => { const f = $("file").files[0]; if (f) { bytes = new Uint8Array(await f.arrayBuffer()); name = f.name; $("inputinfo").textContent = `${f.name} (${(f.size / 1e6).toFixed(1)} MB)`; $("run").disabled = false; } };
+  }
+  $("run").disabled = !bytes;
+}
+
+function row(r) {
+  const ok = r.samples.filter(Boolean);
+  const walls = ok.map((s) => s.wall_s);
+  const cpus = ok.map((s) => { const a = s.analysis; if (!a) return null; const u = a.workers && a.workers.cpu_s > 0.02 ? a.workers : a.all; return u.cpu_s; }).filter((x) => x != null);
+  const peaks = ok.map((s) => s.analysis && (s.analysis.workers.cpu_s > 0.02 ? s.analysis.workers : s.analysis.all).peak_busy).filter((x) => x != null);
+  const w = median(walls), c = median(cpus);
+  const f = (x, d = 2) => (x == null ? "-" : x.toFixed(d));
+  return `<tr><td>${r.config.format} e${r.config.effort} ${r.config.lossless ? "lossless" : "q" + r.config.quality}</td><td>${r.config.threads}</td>
+    <td>${f(w)}</td><td>${f(c, 1)}</td><td>${w && c ? f(c / w, 1) : "-"}</td><td>${peaks.length ? Math.max(...peaks) : "-"}</td>
+    <td>${ok[0] ? (ok[0].out_bytes / 1024).toFixed(0) : "-"}</td><td>${r.error ? "ERR" : r.verify && r.verify.ok ? "ok" : "FAIL"}</td></tr>`;
+}
+
+$("run").onclick = async () => {
+  stop = false; $("run").disabled = true; $("stop").disabled = false; $("dl").disabled = true; $("log").textContent = "";
+  const reps = +$("repeats").value, cool = +$("cool").value * 1000, warm = $("warm").checked;
+  const threads = status.threaded_build ? list($("threads").value).map(Number) : [1];
+  const results = [];
+  const head = "<tr><th>config<th>threads<th>wall s<th>cpu s<th>cores<th>peak<th>out KB<th>decodes";
+  $("results").innerHTML = head;
+  log("Measuring idle baseline (2 s)...");
+  await post("/api/mark", { id: "base", event: "start" }); await sleep(2000);
+  const baseline = await post("/api/mark", { id: "base", event: "stop" });
+  outer:
+  for (const fmt of list($("formats").value)) for (const eff of list($("efforts").value).map(Number)) {
+    const quals = LOSSLESS_ONLY.includes(fmt) || ($("lossless").checked && !LOSSY_ONLY.includes(fmt)) ? [null] : list($("quality").value).map(Number);
+    for (const q of quals) for (const thr of threads) {
+      if (stop) break outer;
+      const opts = { compression: q == null ? "Lossless" : { Lossy: { quality: q } }, effort: eff };
+      const w = new Worker(workerURL, { type: "module" });
+      const entry = { config: { format: fmt, effort: eff, quality: q, lossless: q == null, threads: thr }, samples: [] };
+      log(`${fmt} effort ${eff} ${q == null ? "lossless" : "q" + q}, ${thr} thread(s): starting workers...`);
+      try {
+        const t0 = performance.now();
+        const info = await rpc(w, "init", [thr]);
+        entry.init_ms = performance.now() - t0; entry.config.threads = info.threads;
+        if (warm) await rpc(w, "convert", [bytes, fmt, null, opts]);
+        for (let i = 0; i < reps && !stop; i++) {
+          await sleep(cool);
+          await post("/api/mark", { id: "run", event: "start" });
+          let res, err = null;
+          try { res = await rpc(w, "convert", [bytes, fmt, null, opts]); } catch (e) { err = e; }
+          const a = await post("/api/mark", { id: "run", event: "stop" });
+          if (err) throw err;
+          if (a.ok && res.ms > 1000 && a.all.cpu_s < 0.1 * res.ms / 1000) log("  !! sampler saw almost no CPU: it is watching the wrong process. Stop, run `prok_perf.py diagnose` during a run, then restart with --pid or --system.");
+          entry.samples.push({ wall_s: res.ms / 1000, out_bytes: res.bytes, analysis: a.ok ? { all: a.all, workers: a.workers } : null });
+          log(`  run ${i + 1}/${reps}: ${(res.ms / 1000).toFixed(2)} s` + (a.ok ? `, ${((a.workers.cpu_s > 0.02 ? a.workers : a.all).cpu_s).toFixed(1)} cpu-s` : ""));
+        }
+        entry.verify = await rpc(w, "verify", []).catch((e) => ({ ok: false, msg: String(e.message || e) }));
+        if (!entry.verify.ok) log("  !! output does not decode: " + entry.verify.msg);
+      } catch (e) { entry.error = String(e.message || e); log("  FAILED: " + entry.error); }
+      w.terminate(); results.push(entry);
+      $("results").innerHTML = head + results.map(row).join("");
+    }
+  }
+  payload = { browser: navigator.userAgent, env: { hardwareConcurrency: navigator.hardwareConcurrency, crossOriginIsolated, threaded: status.threaded_build },
+              input: { name, bytes: bytes.length }, baseline: baseline.ok ? baseline : null, runs: results };
+  const saved = await post("/api/result", payload);
+  log(`\nDone. Results saved by the server: ${saved.saved}\nBack in the terminal, compare with:  prok_perf.py compare <cli.json> ${saved.saved}`);
+  $("run").disabled = false; $("stop").disabled = true; $("dl").disabled = false;
+};
+$("stop").onclick = () => { stop = true; log("Stopping after the current run..."); };
+$("dl").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" })); a.download = "browser-bench.json"; a.click(); };
+setup().catch((e) => log("Setup failed: " + e.message));
+</script>
