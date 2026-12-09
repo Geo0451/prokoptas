@@ -1,5 +1,6 @@
 /target
 *.wasm
+!web/pkg/*.wasm
 
 /web/node_modules
 target-wasm-mt/
