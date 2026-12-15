@@ -126,7 +126,12 @@ fn enforce_memory_limit(width: u32, height: u32, limit_mb: Option<u64>) -> Resul
 
 /// Returns tightly packed RGB when every pixel is fully opaque.
 fn opaque_rgb(rgba: &[u8]) -> Option<Vec<u8>> {
-    if rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != u8::MAX) {
+    if rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|pixel| pixel[3] != u8::MAX)
+    {
         return None;
     }
     let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
