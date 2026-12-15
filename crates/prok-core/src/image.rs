@@ -154,7 +154,7 @@ impl DecodedImage {
         let max_sample = sample_max(self.bit_depth);
         match &mut self.pixels {
             PixelBuffer::Rgba8(pixels) => {
-                for pixel in pixels.chunks_exact_mut(4) {
+                for pixel in pixels.as_chunks_mut::<4>().0 {
                     let rgb = convert_rgb_values(
                         [
                             f64::from(pixel[0]),
@@ -169,7 +169,7 @@ impl DecodedImage {
                 }
             }
             PixelBuffer::Rgba16(pixels) => {
-                for pixel in pixels.chunks_exact_mut(4) {
+                for pixel in pixels.as_chunks_mut::<4>().0 {
                     let rgb = convert_rgb_values(
                         [
                             f64::from(pixel[0]),
