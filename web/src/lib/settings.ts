@@ -15,12 +15,13 @@ export type Settings = {
   bitDepth: "Eight" | "Sixteen"; pngFilter: "" | "Sub" | "Up" | "Average" | "Paeth";
   jxlNoise: boolean; jxlGaborish: boolean; autoRotate: boolean; strictMetadata: boolean;
   memoryLimit: string; resize: string; crop: string; colorOverride: "" | "Srgb" | "Linear" | "DisplayP3";
+  demosaic: "Fast" | "HighQuality";
 };
 
 export const DEFAULTS: Settings = {
   target: "webp", preset: "none", lossless: false, quality: 80, effort: 5, keepExif: false, keepXmp: false,
   chroma: "", bitDepth: "Eight", pngFilter: "", jxlNoise: false, jxlGaborish: false, autoRotate: true,
-  strictMetadata: false, memoryLimit: "512", resize: "", crop: "", colorOverride: "",
+  strictMetadata: false, memoryLimit: "512", resize: "", crop: "", colorOverride: "", demosaic: "Fast",
 };
 
 export const defaultEffort = (target: FormatValue) => FORMATS.find((f) => f.value === target)!.effort;
@@ -64,7 +65,7 @@ export const buildDecode = (s: Settings): DecodeOptions => ({
   strict_metadata: s.strictMetadata,
   color_space_override: s.colorOverride || null,
   auto_rotate: s.autoRotate,
-  demosaic_quality: "Fast",
+  demosaic_quality: s.demosaic,
   memory_limit_mb: s.memoryLimit ? Number(s.memoryLimit) : null,
 });
 

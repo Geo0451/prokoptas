@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, toCoreError, type CoreError } from "@/lib/core";
-import type { Format, FormatValue } from "@/lib/formats";
+import { FORMATS, type Format, type FormatValue } from "@/lib/formats";
 import { makePreview } from "@/lib/preview";
 import { buildDecode, buildEncode, type Availability, type Capability, type DecodeOptions, type Settings } from "@/lib/settings";
 
@@ -8,7 +8,7 @@ export type ConvertResult = { url: string; name: string; size: number; seconds: 
 
 export function useConvert(target: FormatValue) {
   const [info, setInfo] = useState<{ version: string; threads: number } | null>(null);
-  const [capability, setCapability] = useState<Capability | null>(null);
+  const [capabilities, setCapabilities] = useState<Partial<Record<FormatValue, Capability>>>({});
   const [file, setFile] = useState<File | null>(null);
   const [detected, setDetected] = useState<string | null>(null);
   const [beforeUrl, setBeforeUrl] = useState<string | null>(null);
@@ -20,7 +20,21 @@ export function useConvert(target: FormatValue) {
   const [error, setError] = useState<CoreError | null>(null);
   const bytes = useRef<Uint8Array | null>(null);
   const session = useRef(0);
-  const beforeKey = useRef("");
+  const shownBefore = useRef<{ key: string; url: string } | null>(null);
+  const pendingBefore = useRef<{ key: string; promise: Promise<string> } | null>(null);
+  const capability = capabilities[target] ?? null;
+
+  const startPreview = useCallback((data: Uint8Array, format: string, decode: DecodeOptions, key: string) => {
+    const pending = pendingBefore.current;
+    if (pending?.key === key) return pending.promise;
+    const promise = makePreview(data, format, decode);
+    pendingBefore.current = { key, promise };
+    const clearPending = () => {
+      if (pendingBefore.current?.promise === promise) pendingBefore.current = null;
+    };
+    promise.then(clearPending, clearPending);
+    return promise;
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -34,13 +48,19 @@ export function useConvert(target: FormatValue) {
     return () => { live = false; };
   }, []);
 
+  // Query every target once so switching formats never races a pending query.
   useEffect(() => {
     let live = true;
-    call<Capability>("losslessCapability", [target])
-      .then((v) => live && setCapability(v))
-      .catch(() => live && setCapability(null));
+    FORMATS.forEach(({ value }) => {
+      call<Capability>("losslessCapability", [value])
+        .then((v) => {
+          if (!live) return;
+          setCapabilities((prev) => (prev[value] === v ? prev : { ...prev, [value]: v }));
+        })
+        .catch(() => {});
+    });
     return () => { live = false; };
-  }, [target]);
+  }, []);
 
   // Revoke object URLs whenever they are replaced or on unmount.
   useEffect(() => () => { if (beforeUrl) URL.revokeObjectURL(beforeUrl); }, [beforeUrl]);
@@ -54,12 +74,16 @@ export function useConvert(target: FormatValue) {
   const clear = useCallback(() => {
     session.current++;
     bytes.current = null;
+    pendingBefore.current = null;
+    shownBefore.current = null;
     setFile(null); setDetected(null); setBeforeUrl(null); setBusy(false);
     clearResult();
   }, [clearResult]);
 
   const selectFile = useCallback(async (next: File, decode: DecodeOptions) => {
     const id = ++session.current;
+    pendingBefore.current = null;
+    shownBefore.current = null;
     setFile(next); setDetected(null); setBeforeUrl(null); setBusy(false);
     clearResult();
     setStatus("Reading file…");
@@ -72,15 +96,16 @@ export function useConvert(target: FormatValue) {
       setDetected(format);
       if (!format) throw { code: "unsupported_format", message: "Core could not identify this image format." };
       setStatus(`Detected ${format.toUpperCase()} input. Rendering preview…`);
-      const url = await makePreview(data, format, decode);
+      const key = JSON.stringify(decode);
+      const url = await startPreview(data, format, decode, key);
       if (id !== session.current) { URL.revokeObjectURL(url); return; }
-      beforeKey.current = JSON.stringify(decode);
+      shownBefore.current = { key, url };
       setBeforeUrl(url);
       setStatus(`Detected ${format.toUpperCase()} input.`);
     } catch (e) {
       if (id === session.current) { setError(toCoreError(e)); setStatus(""); }
     }
-  }, [clearResult]);
+  }, [clearResult, startPreview]);
 
   const convert = useCallback(async (s: Settings, a: Availability, format: Format) => {
     const data = bytes.current;
@@ -91,9 +116,6 @@ export function useConvert(target: FormatValue) {
     try {
       const decode = buildDecode(s);
       const encode = buildEncode(s, a);
-      const key = JSON.stringify(decode);
-      const beforeJob = key === beforeKey.current && beforeUrl ? Promise.resolve(null) : makePreview(data, detected, decode);
-      beforeJob.catch(() => {});
       const started = performance.now();
       const out = await call<Uint8Array>("convert", [data, format.value, decode, encode]);
       const seconds = (performance.now() - started) / 1000;
@@ -105,24 +127,40 @@ export function useConvert(target: FormatValue) {
         seconds,
       });
       setStatus("Rendering preview…");
-      try {
-        const [nextBefore, after] = await Promise.all([
-          beforeJob,
-          makePreview(out, format.value, { auto_rotate: true, color_space_override: null, memory_limit_mb: decode.memory_limit_mb }),
-        ]);
-        if (id !== session.current) { URL.revokeObjectURL(after); return; }
-        if (nextBefore) { beforeKey.current = key; setBeforeUrl(nextBefore); }
-        setAfterUrl(after);
-        setStatus("Ready. Drag the divider to compare the converted result.");
-      } catch (e) {
-        setStatus(`Converted. Preview unavailable: ${toCoreError(e).message}`);
+      const key = JSON.stringify(decode);
+      const beforeJob =
+        shownBefore.current?.key === key
+          ? Promise.resolve<string | null>(null)
+          : startPreview(data, detected, decode, key);
+      const afterJob = makePreview(out, format.value, { auto_rotate: true, color_space_override: null, memory_limit_mb: decode.memory_limit_mb });
+      const [beforeRes, afterRes] = await Promise.allSettled([beforeJob, afterJob]);
+      if (id !== session.current) {
+        if (beforeRes.status === "fulfilled" && beforeRes.value) URL.revokeObjectURL(beforeRes.value);
+        if (afterRes.status === "fulfilled") URL.revokeObjectURL(afterRes.value);
+        return;
       }
+      if (beforeRes.status === "rejected" || afterRes.status === "rejected") {
+        if (beforeRes.status === "fulfilled" && beforeRes.value) {
+          shownBefore.current = { key, url: beforeRes.value };
+          setBeforeUrl(beforeRes.value);
+        }
+        if (afterRes.status === "fulfilled") URL.revokeObjectURL(afterRes.value);
+        const reason = afterRes.status === "rejected" ? afterRes.reason : (beforeRes as PromiseRejectedResult).reason;
+        setStatus(`Converted. Preview unavailable: ${toCoreError(reason).message}`);
+        return;
+      }
+      if (beforeRes.value) {
+        shownBefore.current = { key, url: beforeRes.value };
+        setBeforeUrl(beforeRes.value);
+      }
+      setAfterUrl(afterRes.value);
+      setStatus("Ready. Drag the divider to compare the converted result.");
     } catch (e) {
       if (id === session.current) { setError(toCoreError(e)); setStatus(""); }
     } finally {
       if (id === session.current) setBusy(false);
     }
-  }, [file, detected, beforeUrl, clearResult]);
+  }, [file, detected, clearResult, startPreview]);
 
   return { info, coreFailed, capability, file, detected, beforeUrl, afterUrl, result, busy, status, error, selectFile, convert, clear, clearResult };
 }

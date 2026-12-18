@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { getMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-const MIN = 1;
+const MIN = 0.1;
 const MAX = 64;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 type Drag = { mode: "pan"; sx: number; sy: number; px: number; py: number } | { mode: "compare" };
@@ -21,6 +21,7 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
   const split = useMotionValue(50);
   const [pct, setPct] = useState(50);
   const [zoom, setZoom] = useState(1);
+  const [panning, setPanning] = useState(false);
   const [ratio, setRatio] = useState(4 / 3);
   const reduced = useReducedMotion();
   const tokens = getMotion();
@@ -51,6 +52,7 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
   };
 
   const zoomBy = (factor: number, ax?: number, ay?: number, smooth = false) => {
+    stopAll();
     const r = stage.current?.getBoundingClientRect();
     if (!r) return;
     const cx = r.left + r.width / 2;
@@ -69,6 +71,8 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
 
   useEffect(() => {
     stopAll();
+    drag.current = null;
+    setPanning(false);
     place(1, 0, 0, false);
     split.set(50);
   }, [beforeUrl, afterUrl]);
@@ -79,7 +83,6 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY;
-      stopAll();
       zoomBy(Math.exp(-d * 0.0015), e.clientX, e.clientY);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -87,13 +90,29 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
   }, [hasResult]);
 
   useEffect(() => {
-    const interactive = (t: EventTarget | null) => t instanceof HTMLElement && Boolean(t.closest("input,select,textarea,button,[role=button]"));
-    const down = (e: KeyboardEvent) => { if (e.code === "Space" && !interactive(e.target)) space.current = true; };
+    const interactive = (target: EventTarget | null) =>
+      target instanceof HTMLElement &&
+      (target.isContentEditable || Boolean(target.closest("input,select,textarea,button,a,[role=button],[contenteditable=true]")));
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || interactive(e.target)) return;
+      space.current = true;
+      if (hasResult && scale.get() > 1) e.preventDefault();
+    };
     const up = (e: KeyboardEvent) => { if (e.code === "Space") space.current = false; };
+    const release = () => {
+      space.current = false;
+      drag.current = null;
+      setPanning(false);
+    };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
-  }, []);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", release);
+    };
+  }, [hasResult]);
 
   return (
     <section aria-label="Before and after comparison" className="space-y-3">
@@ -104,7 +123,7 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
         <Button className="px-3 py-1.5 text-sm" aria-label="Zoom out" disabled={zoom <= MIN} onClick={() => zoomBy(1 / 1.2, undefined, undefined, true)}>−</Button>
         <motion.span aria-live="polite" className="min-w-12 text-center font-mono text-ink">{percent}</motion.span>
         <Button className="px-3 py-1.5 text-sm" aria-label="Zoom in" disabled={zoom >= MAX} onClick={() => zoomBy(1.2, undefined, undefined, true)}>+</Button>
-        <Button className="px-3 py-1.5 text-sm" disabled={zoom === 1} onClick={() => place(1, 0, 0, true)}>Fit</Button>
+        <Button className="px-3 py-1.5 text-sm" disabled={zoom === 1} onClick={() => { stopAll(); place(1, 0, 0, true); }}>Fit</Button>
       </div>
       <div
         ref={stage}
@@ -116,7 +135,10 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
         aria-valuenow={pct}
         aria-valuetext={`${pct} percent before, ${100 - pct} percent after`}
         style={{ aspectRatio: ratio, width: `min(100%, ${70 * ratio}vh)` }}
-        className={cn("relative mx-auto touch-pan-y select-none overflow-hidden rounded-md bg-surface shadow-inset outline-none focus-visible:ring-2 focus-visible:ring-accent", hasResult && "cursor-ew-resize")}
+        className={cn(
+          "relative mx-auto touch-pan-y select-none overflow-hidden rounded-md bg-surface shadow-inset outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          hasResult && (panning ? "cursor-grabbing" : "cursor-ew-resize"),
+        )}
         onPointerDown={(e) => {
           if (!hasResult) return;
           e.preventDefault();
@@ -124,6 +146,7 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
           stopAll();
           if ((space.current || e.shiftKey) && scale.get() > 1) {
             drag.current = { mode: "pan", sx: e.clientX, sy: e.clientY, px: x.get(), py: y.get() };
+            setPanning(true);
           } else {
             drag.current = { mode: "compare" };
             moveSplit(e.clientX);
@@ -135,12 +158,24 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
           if (d.mode === "pan") place(scale.get(), d.px + e.clientX - d.sx, d.py + e.clientY - d.sy, false);
           else moveSplit(e.clientX);
         }}
-        onPointerUp={() => { drag.current = null; }}
-        onPointerCancel={() => { drag.current = null; }}
+        onPointerUp={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+          drag.current = null;
+          setPanning(false);
+        }}
+        onPointerCancel={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+          drag.current = null;
+          setPanning(false);
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          setPanning(false);
+        }}
         onKeyDown={(e) => {
           if (!hasResult) return;
-          const key: Record<string, number> = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 };
-          if (e.key in key) { e.preventDefault(); split.set(clamp(split.get() + key[e.key], 0, 100)); }
+          const step = e.key === "ArrowLeft" || e.key === "ArrowDown" ? -5 : e.key === "ArrowRight" || e.key === "ArrowUp" ? 5 : 0;
+          if (step) { e.preventDefault(); split.set(clamp(split.get() + step, 0, 100)); }
           else if (e.key === "Home") { e.preventDefault(); split.set(0); }
           else if (e.key === "End") { e.preventDefault(); split.set(100); }
         }}

@@ -3,18 +3,16 @@ import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import type { ConvertResult } from "@/lib/useConvert";
 import { getMotion } from "@/lib/motion";
+import { formatBytes } from "@/lib/utils";
 
 type Props = { result: ConvertResult | null; sourceSize: number };
-
-const size = (bytes: number) =>
-  bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 
 export function ResultCard({ result, sourceSize }: Props) {
   const linkRef = useRef<HTMLAnchorElement>(null);
   const tokens = getMotion();
   const transition = { duration: tokens.base, ease: tokens.easeOut };
   const item = { hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0 } };
-  const delta = result && sourceSize ? Math.round((1 - result.size / sourceSize) * 100) : null;
+  const delta = result && sourceSize > 0 ? Math.round((1 - result.size / sourceSize) * 100) : null;
 
   return (
     <AnimatePresence>
@@ -34,11 +32,11 @@ export function ResultCard({ result, sourceSize }: Props) {
           <motion.dl variants={item} transition={transition} className="mt-3 grid grid-cols-3 gap-3 font-mono text-xs">
             <div>
               <dt className="text-muted">Size</dt>
-              <dd className="text-ink">{size(result.size)}</dd>
+              <dd className="text-ink">{formatBytes(result.size)}</dd>
             </div>
             <div>
               <dt className="text-muted">Change</dt>
-              <dd className="text-ink">{delta === null ? "–" : `${delta > 0 ? "−" : "+"}${Math.abs(delta)}%`}</dd>
+              <dd className="text-ink">{delta === null ? "–" : delta === 0 ? "0%" : `${delta > 0 ? "−" : "+"}${Math.abs(delta)}%`}</dd>
             </div>
             <div>
               <dt className="text-muted">Time</dt>

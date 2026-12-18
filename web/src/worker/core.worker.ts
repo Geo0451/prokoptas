@@ -26,7 +26,11 @@ const ready = (async () => {
       throw { code: "threads_unavailable", message: "Threaded build needs COOP/COEP headers." };
     }
     const wanted = Math.max(2, Math.min(ctx.navigator.hardwareConcurrency ?? 4, 16));
-    await wasm.initThreadPool(wanted);
+    try {
+      await wasm.initThreadPool(wanted);
+    } catch (error) {
+      throw { code: "thread_pool_failed", message: `Thread pool failed to start: ${String((error as Error)?.message ?? error)}` };
+    }
     threads = wanted;
   }
 })();

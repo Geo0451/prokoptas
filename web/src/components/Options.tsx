@@ -13,7 +13,7 @@ import type { Availability, Capability, Preset, Settings } from "@/lib/settings"
 import { cn } from "@/lib/utils";
 
 type Props = {
-  s: Settings; avail: Availability; capability: Capability | null; busy: boolean; canConvert: boolean;
+  s: Settings; avail: Availability; capability: Capability | null; coreFailed: boolean; busy: boolean; canConvert: boolean;
   error: CoreError | null; status: string;
   onChange: (patch: Partial<Settings>) => void; onTarget: (t: FormatValue) => void;
   onPreset: (p: Preset) => void; onConvert: () => void;
@@ -25,7 +25,7 @@ const CAPABILITY_TEXT = {
   configurable: "Lossy and lossless supported",
 };
 
-export function Options({ s, avail, capability, busy, canConvert, error, status, onChange, onTarget, onPreset, onConvert }: Props) {
+export function Options({ s, avail, capability, coreFailed, busy, canConvert, error, status, onChange, onTarget, onPreset, onConvert }: Props) {
   const tokens = getMotion();
   const fade = {
     initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -6 },
@@ -39,7 +39,7 @@ export function Options({ s, avail, capability, busy, canConvert, error, status,
       </Field>
       <p className="flex items-center gap-2 font-mono text-xs text-muted" aria-live="polite">
         <span className={cn("h-2 w-2 rounded-full", dot)} />
-        {capability ? CAPABILITY_TEXT[capability] : "Select an output format"}
+        {capability ? CAPABILITY_TEXT[capability] : coreFailed ? "Encoder capability unavailable" : "Checking encoder capability…"}
       </p>
       <Field label="Preset" hint="Presets set Core encode options; all use the same conversion path.">
         <Select value={s.preset} disabled={busy} onChange={(e) => onPreset(e.target.value as Preset)}>

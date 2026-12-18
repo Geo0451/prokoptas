@@ -1,18 +1,22 @@
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { getMotion } from "@/lib/motion";
+import { formatBytes } from "@/lib/utils";
 
 type Props = { file: File | null; onFile: (file: File) => void; disabled?: boolean };
-
-const formatSize = (bytes: number) =>
-  bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 
 export function DropZone({ file, onFile, disabled }: Props) {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dragDepth = useRef(0);
   const tokens = getMotion();
   const transition = { duration: tokens.base, ease: tokens.easeOut };
   const open = () => !disabled && inputRef.current?.click();
+
+  const stopDragging = () => {
+    dragDepth.current = 0;
+    setDragging(false);
+  };
 
   return (
     <motion.div
@@ -26,14 +30,25 @@ export function DropZone({ file, onFile, disabled }: Props) {
           open();
         }
       }}
-      onDragOver={(event) => {
+      onDragEnter={(event) => {
         event.preventDefault();
+        if (disabled) return;
+        dragDepth.current++;
         setDragging(true);
       }}
-      onDragLeave={() => setDragging(false)}
+      onDragOver={(event) => {
+        event.preventDefault();
+        if (!disabled) event.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={(event) => {
+        event.preventDefault();
+        if (disabled) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
       onDrop={(event) => {
         event.preventDefault();
-        setDragging(false);
+        stopDragging();
         const dropped = event.dataTransfer.files[0];
         if (dropped && !disabled) onFile(dropped);
       }}
@@ -54,6 +69,8 @@ export function DropZone({ file, onFile, disabled }: Props) {
         type="file"
         accept="image/*,.heic,.heif,.avif,.jxl,.cr2,.nef,.arw,.dng"
         className="hidden"
+        disabled={disabled}
+        onClick={(event) => event.stopPropagation()}
         onChange={(event) => {
           const picked = event.target.files?.[0];
           if (picked) onFile(picked);
@@ -72,7 +89,7 @@ export function DropZone({ file, onFile, disabled }: Props) {
           {file ? (
             <>
               <p className="truncate font-medium text-ink">{file.name}</p>
-              <p className="mt-1 font-mono text-xs text-muted">{formatSize(file.size)} · click to replace</p>
+              <p className="mt-1 font-mono text-xs text-muted">{formatBytes(file.size)} · click to replace</p>
             </>
           ) : (
             <>

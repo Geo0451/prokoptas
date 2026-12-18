@@ -55,7 +55,8 @@ export default function App() {
               avail={avail}
               capability={c.capability}
               busy={c.busy}
-              canConvert={Boolean(c.file && c.detected && c.info)}
+              canConvert={Boolean(c.file && c.detected && c.info && c.capability)}
+              coreFailed={c.coreFailed}
               error={c.error}
               status={c.status}
               onChange={(patch) => setS((prev) => ({ ...prev, ...patch }))}

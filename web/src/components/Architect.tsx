@@ -85,6 +85,12 @@ export function Architect({ s, avail, disabled, onChange }: Props) {
                 <option value="">Use detected/default</option><option value="Srgb">sRGB</option><option value="Linear">Linear</option><option value="DisplayP3">Display P3</option>
               </Select>
             </Field>
+            <Field label="RAW demosaic (interpolation quality)" hint="High-quality demosaic is unavailable in this Core build.">
+              <Select value={s.demosaic} disabled={disabled} onChange={(e) => onChange({ demosaic: e.target.value as Settings["demosaic"] })}>
+                <option value="Fast">Fast</option>
+                <option value="HighQuality">High quality (unsupported)</option>
+              </Select>
+            </Field>
           </motion.div>
         )}
       </AnimatePresence>

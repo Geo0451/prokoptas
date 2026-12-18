@@ -30,6 +30,7 @@ function spawn(): Worker {
   };
   instance.onerror = (event) => {
     if (worker === instance) worker = undefined;
+    instance.terminate();
     failAll({ code: "worker_error", message: event.message || "Worker failed to load" });
   };
   return instance;
@@ -40,7 +41,12 @@ export function call<T>(fn: string, args: unknown[] = []): Promise<T> {
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (value: never) => void, reject });
-    worker!.postMessage({ id, fn, args });
+    try {
+      worker!.postMessage({ id, fn, args });
+    } catch (error) {
+      pending.delete(id);
+      reject(toCoreError(error));
+    }
   });
 }
 
