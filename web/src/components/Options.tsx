@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { Architect } from "@/components/Architect";
 import { Field } from "@/components/Field";
+import { PhaseProgress, Spinner, isWorkingPhase } from "@/components/ProcessingStatus";
 import { Segmented } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -10,11 +11,12 @@ import type { CoreError } from "@/lib/core";
 import { FORMATS, type FormatValue } from "@/lib/formats";
 import { getMotion } from "@/lib/motion";
 import type { Availability, Capability, Preset, Settings } from "@/lib/settings";
+import type { Phase } from "@/lib/useConvert";
 import { cn } from "@/lib/utils";
 
 type Props = {
   s: Settings; avail: Availability; capability: Capability | null; coreFailed: boolean; busy: boolean; canConvert: boolean;
-  error: CoreError | null; status: string;
+  error: CoreError | null; status: string; phase: Phase; startedAt: number | null;
   onChange: (patch: Partial<Settings>) => void; onTarget: (t: FormatValue) => void;
   onPreset: (p: Preset) => void; onConvert: () => void;
 };
@@ -25,7 +27,7 @@ const CAPABILITY_TEXT = {
   configurable: "Lossy and lossless supported",
 };
 
-export function Options({ s, avail, capability, coreFailed, busy, canConvert, error, status, onChange, onTarget, onPreset, onConvert }: Props) {
+export function Options({ s, avail, capability, coreFailed, busy, canConvert, error, status, phase, startedAt, onChange, onTarget, onPreset, onConvert }: Props) {
   const tokens = getMotion();
   const fade = {
     initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -6 },
@@ -81,9 +83,20 @@ export function Options({ s, avail, capability, coreFailed, busy, canConvert, er
         )}
       </AnimatePresence>
       <Button tone="accent" className="w-full" disabled={!canConvert || busy} onClick={onConvert}>
-        {busy ? "Converting…" : "Convert image →"}
+        {busy ? (
+          <>
+            <Spinner className="text-accent-ink" />
+            Converting…
+          </>
+        ) : "Convert image →"}
       </Button>
-      <p className="min-h-4 text-xs text-muted" role="status" aria-live="polite">{status}</p>
+      <div className="min-h-4">
+        {isWorkingPhase(phase) ? (
+          <PhaseProgress phase={phase} startedAt={startedAt} />
+        ) : (
+          <p className="min-h-4 text-xs text-muted" role="status" aria-live="polite">{status}</p>
+        )}
+      </div>
     </div>
   );
 }

@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { Compare } from "@/components/Compare";
 import { DropZone } from "@/components/DropZone";
 import { Options } from "@/components/Options";
+import { PreviewLoader } from "@/components/PreviewLoader";
+import { StageProgressCard, isWorkingPhase } from "@/components/ProcessingStatus";
 import { ResultCard } from "@/components/ResultCard";
 import { RuntimeStatus } from "@/components/RuntimeStatus";
 import { Button } from "@/components/ui/button";
@@ -40,6 +42,16 @@ export default function App() {
                   <Button className="px-3 py-1.5 text-xs" disabled={c.busy} onClick={c.clear}>Clear</Button>
                 </motion.div>
               )}
+              {c.file && !c.beforeUrl && isWorkingPhase(c.phase) && (
+                <motion.div key="preview-loader" {...fade}>
+                  <PreviewLoader phase={c.phase} />
+                </motion.div>
+              )}
+              {c.busy && c.beforeUrl && (
+                <motion.div key="convert-progress" {...fade}>
+                  <StageProgressCard phase={c.phase} startedAt={c.startedAt} target={format.label} />
+                </motion.div>
+              )}
               {c.beforeUrl && (
                 <motion.div key="compare" {...fade}>
                   <Compare beforeUrl={c.beforeUrl} afterUrl={c.afterUrl} />
@@ -55,14 +67,16 @@ export default function App() {
               avail={avail}
               capability={c.capability}
               busy={c.busy}
-              canConvert={Boolean(c.file && c.detected && c.info && c.capability)}
+              canConvert={Boolean(c.file && c.detected && c.info && c.capability && !isWorkingPhase(c.phase))}
               coreFailed={c.coreFailed}
               error={c.error}
               status={c.status}
+              phase={c.phase}
+              startedAt={c.startedAt}
               onChange={(patch) => setS((prev) => ({ ...prev, ...patch }))}
               onTarget={(t: FormatValue) => {
                 setS((prev) => ({ ...prev, target: t, preset: "none", effort: defaultEffort(t) }));
-                c.clearResult();
+                if (!isWorkingPhase(c.phase)) c.clearResult();
               }}
               onPreset={(p: Preset) => setS((prev) => applyPreset(prev, p))}
               onConvert={() => void c.convert(s, avail, format)}

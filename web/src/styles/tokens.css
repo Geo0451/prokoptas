@@ -32,3 +32,48 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
+
+/* Processing indicators (frontend-only, GPU-friendly transforms/opacity). */
+@keyframes soft-spin {
+  to { transform: rotate(360deg); }
+}
+.soft-spin {
+  animation: soft-spin 1.1s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+@keyframes soft-sweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
+.soft-sweep {
+  animation: soft-sweep 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes sheen-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.sheen {
+  position: relative;
+  overflow: hidden;
+}
+.sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 32%, rgb(var(--color-shadow-light) / 0.42) 48%, rgb(var(--color-accent-tint) / 0.14) 54%, transparent 68%);
+  transform: translateX(-100%);
+  animation: sheen-sweep 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soft-spin { animation: none; }
+  .soft-sweep { animation: none; transform: translateX(100%); }
+  .sheen::after { animation: none; display: none; }
+  .animate-spin, .animate-ping, .animate-pulse { animation: none; }
+}

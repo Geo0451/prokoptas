@@ -5,6 +5,7 @@ import { makePreview } from "@/lib/preview";
 import { buildDecode, buildEncode, type Availability, type Capability, type DecodeOptions, type Settings } from "@/lib/settings";
 
 export type ConvertResult = { url: string; name: string; size: number; seconds: number };
+export type Phase = "idle" | "reading" | "detecting" | "previewing" | "ready" | "converting" | "finalizing" | "done";
 
 export function useConvert(target: FormatValue) {
   const [info, setInfo] = useState<{ version: string; threads: number } | null>(null);
@@ -16,6 +17,8 @@ export function useConvert(target: FormatValue) {
   const [result, setResult] = useState<ConvertResult | null>(null);
   const [coreFailed, setCoreFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState<CoreError | null>(null);
   const bytes = useRef<Uint8Array | null>(null);
@@ -68,7 +71,7 @@ export function useConvert(target: FormatValue) {
   useEffect(() => () => { if (result) URL.revokeObjectURL(result.url); }, [result]);
 
   const clearResult = useCallback(() => {
-    setResult(null); setAfterUrl(null); setError(null); setStatus("");
+    setResult(null); setAfterUrl(null); setError(null); setStatus(""); setPhase("idle"); setStartedAt(null);
   }, []);
 
   const clear = useCallback(() => {
@@ -86,24 +89,29 @@ export function useConvert(target: FormatValue) {
     shownBefore.current = null;
     setFile(next); setDetected(null); setBeforeUrl(null); setBusy(false);
     clearResult();
+    setPhase("reading"); setStartedAt(performance.now());
     setStatus("Reading file…");
     try {
       const data = new Uint8Array(await next.arrayBuffer());
       if (id !== session.current) return;
       bytes.current = data;
+      setPhase("detecting");
+      setStatus("Detecting format…");
       const format = (await call<string | undefined>("probeFormat", [data])) ?? null;
       if (id !== session.current) return;
       setDetected(format);
       if (!format) throw { code: "unsupported_format", message: "Core could not identify this image format." };
+      setPhase("previewing");
       setStatus(`Detected ${format.toUpperCase()} input. Rendering preview…`);
       const key = JSON.stringify(decode);
       const url = await startPreview(data, format, decode, key);
       if (id !== session.current) { URL.revokeObjectURL(url); return; }
       shownBefore.current = { key, url };
       setBeforeUrl(url);
+      setPhase("ready"); setStartedAt(null);
       setStatus(`Detected ${format.toUpperCase()} input.`);
     } catch (e) {
-      if (id === session.current) { setError(toCoreError(e)); setStatus(""); }
+      if (id === session.current) { setError(toCoreError(e)); setStatus(""); setPhase("idle"); setStartedAt(null); }
     }
   }, [clearResult, startPreview]);
 
@@ -112,6 +120,7 @@ export function useConvert(target: FormatValue) {
     if (!data || !file || !detected) return;
     const id = session.current;
     setBusy(true); clearResult();
+    setPhase("converting"); setStartedAt(performance.now());
     setStatus("Converting locally…");
     try {
       const decode = buildDecode(s);
@@ -126,6 +135,7 @@ export function useConvert(target: FormatValue) {
         size: out.byteLength,
         seconds,
       });
+      setPhase("finalizing");
       setStatus("Rendering preview…");
       const key = JSON.stringify(decode);
       const beforeJob =
@@ -146,6 +156,7 @@ export function useConvert(target: FormatValue) {
         }
         if (afterRes.status === "fulfilled") URL.revokeObjectURL(afterRes.value);
         const reason = afterRes.status === "rejected" ? afterRes.reason : (beforeRes as PromiseRejectedResult).reason;
+        setPhase("done"); setStartedAt(null);
         setStatus(`Converted. Preview unavailable: ${toCoreError(reason).message}`);
         return;
       }
@@ -154,13 +165,14 @@ export function useConvert(target: FormatValue) {
         setBeforeUrl(beforeRes.value);
       }
       setAfterUrl(afterRes.value);
+      setPhase("done"); setStartedAt(null);
       setStatus("Ready. Drag the divider to compare the converted result.");
     } catch (e) {
-      if (id === session.current) { setError(toCoreError(e)); setStatus(""); }
+      if (id === session.current) { setError(toCoreError(e)); setStatus(""); setPhase("idle"); setStartedAt(null); }
     } finally {
       if (id === session.current) setBusy(false);
     }
   }, [file, detected, clearResult, startPreview]);
 
-  return { info, coreFailed, capability, file, detected, beforeUrl, afterUrl, result, busy, status, error, selectFile, convert, clear, clearResult };
+  return { info, coreFailed, capability, file, detected, beforeUrl, afterUrl, result, busy, phase, startedAt, status, error, selectFile, convert, clear, clearResult };
 }
