@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { getMotion } from "@/lib/motion";
-import { formatBytes } from "@/lib/utils";
+import { cn, formatBytes } from "@/lib/utils";
 
 type Props = { file: File | null; onFile: (file: File) => void; disabled?: boolean };
 
@@ -19,7 +19,7 @@ export function DropZone({ file, onFile, disabled }: Props) {
   };
 
   return (
-    <motion.div
+    <div
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled}
@@ -52,18 +52,12 @@ export function DropZone({ file, onFile, disabled }: Props) {
         const dropped = event.dataTransfer.files[0];
         if (dropped && !disabled) onFile(dropped);
       }}
-      animate={{ scale: dragging ? 1.015 : 1 }}
-      transition={transition}
-      className="relative cursor-pointer rounded-lg px-6 py-12 text-center outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      className={cn(
+        "relative cursor-pointer rounded-lg border border-dashed px-6 py-12 text-center outline-none transition-colors duration-[var(--duration-fast)] focus-visible:ring-2 focus-visible:ring-accent",
+        dragging ? "border-accent/70 bg-raised/60" : "border-line/15 bg-field hover:border-line/25",
+        disabled && "pointer-events-none opacity-50",
+      )}
     >
-      <span aria-hidden className="absolute inset-0 rounded-[inherit] bg-surface shadow-inset" />
-      <motion.span
-        aria-hidden
-        initial={false}
-        animate={{ opacity: dragging ? 1 : 0 }}
-        transition={transition}
-        className="absolute inset-0 rounded-[inherit] ring-2 ring-accent"
-      />
       <input
         ref={inputRef}
         type="file"
@@ -80,25 +74,24 @@ export function DropZone({ file, onFile, disabled }: Props) {
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={file ? file.name : "empty"}
-          initial={{ opacity: 0, y: 6 }}
+          initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
+          exit={{ opacity: 0, y: -4 }}
           transition={transition}
-          className="relative z-10"
         >
           {file ? (
             <>
-              <p className="truncate font-medium text-ink">{file.name}</p>
-              <p className="mt-1 font-mono text-xs text-muted">{formatBytes(file.size)} · click to replace</p>
+              <p className="truncate text-sm font-medium text-ink">{file.name}</p>
+              <p className="mt-1 font-mono text-xs text-muted">{formatBytes(file.size)} · Click to replace</p>
             </>
           ) : (
             <>
-              <p className="font-medium text-ink">Drop an image here</p>
-              <p className="mt-1 text-sm text-muted">or click to browse · PNG, JPEG, WebP, AVIF, HEIC…</p>
+              <p className="text-sm font-medium text-ink">Drop an image here</p>
+              <p className="mt-1 text-xs text-muted">or click to browse · PNG, JPEG, WebP, AVIF, HEIC…</p>
             </>
           )}
         </motion.div>
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }

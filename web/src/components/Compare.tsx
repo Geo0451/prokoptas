@@ -118,12 +118,12 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
     <section aria-label="Before and after comparison" className="space-y-3">
       <div className="flex items-center gap-2 text-xs text-muted">
         <span className="font-medium text-ink">Canvas</span>
-        <span className="hidden flex-1 sm:block">Scroll to zoom · Shift/Space-drag to pan · up to 64×</span>
+        <span className="hidden flex-1 font-mono text-[11px] sm:block">Scroll to zoom · Shift/Space-drag to pan · up to 64×</span>
         <span className="flex-1 sm:hidden" />
-        <Button className="px-3 py-1.5 text-sm" aria-label="Zoom out" disabled={zoom <= MIN} onClick={() => zoomBy(1 / 1.2, undefined, undefined, true)}>−</Button>
-        <motion.span aria-live="polite" className="min-w-12 text-center font-mono text-ink">{percent}</motion.span>
-        <Button className="px-3 py-1.5 text-sm" aria-label="Zoom in" disabled={zoom >= MAX} onClick={() => zoomBy(1.2, undefined, undefined, true)}>+</Button>
-        <Button className="px-3 py-1.5 text-sm" disabled={zoom === 1} onClick={() => { stopAll(); place(1, 0, 0, true); }}>Fit</Button>
+        <Button className="h-7 px-2.5 text-xs" aria-label="Zoom out" disabled={zoom <= MIN} onClick={() => zoomBy(1 / 1.2, undefined, undefined, true)}>−</Button>
+        <motion.span aria-live="polite" className="min-w-12 text-center font-mono text-xs tabular-nums text-ink">{percent}</motion.span>
+        <Button className="h-7 px-2.5 text-xs" aria-label="Zoom in" disabled={zoom >= MAX} onClick={() => zoomBy(1.2, undefined, undefined, true)}>+</Button>
+        <Button className="h-7 px-2.5 text-xs" disabled={zoom === 1} onClick={() => { stopAll(); place(1, 0, 0, true); }}>Fit</Button>
       </div>
       <div
         ref={stage}
@@ -136,7 +136,7 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
         aria-valuetext={`${pct} percent before, ${100 - pct} percent after`}
         style={{ aspectRatio: ratio, width: `min(100%, ${70 * ratio}vh)` }}
         className={cn(
-          "relative mx-auto touch-pan-y select-none overflow-hidden rounded-md bg-surface shadow-inset outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          "relative mx-auto touch-pan-y select-none overflow-hidden rounded-md border border-line/10 bg-field outline-none focus-visible:ring-2 focus-visible:ring-accent",
           hasResult && (panning ? "cursor-grabbing" : "cursor-ew-resize"),
         )}
         onPointerDown={(e) => {
@@ -189,23 +189,23 @@ export function Compare({ beforeUrl, afterUrl }: Props) {
               </motion.div>
               <motion.div
                 style={{ left: dividerLeft, x: "-50%", scaleX: inverse }}
-                className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgb(var(--color-ink)/0.25)]"
+                className="pointer-events-none absolute inset-y-0 w-0.5 bg-ink/80"
               />
               <motion.span
                 style={{ left: dividerLeft, x: "-50%", y: "-50%", scale: inverse }}
-                className="pointer-events-none absolute top-1/2 flex h-10 w-7 items-center justify-center gap-1 rounded-full bg-accent shadow-raised-sm"
+                className="pointer-events-none absolute top-1/2 flex h-10 w-7 items-center justify-center gap-1 rounded-full bg-ink shadow-[0_2px_10px_rgb(0_0_0/0.55)]"
               >
-                <span className="h-3 w-0.5 rounded bg-white/90" />
-                <span className="h-3 w-0.5 rounded bg-white/90" />
+                <span className="h-3 w-0.5 rounded bg-canvas" />
+                <span className="h-3 w-0.5 rounded bg-canvas" />
               </motion.span>
             </>
           )}
         </motion.div>
-        <span className="absolute left-2 top-2 rounded bg-ink/80 px-1.5 py-0.5 font-mono text-[10px] text-surface">Before</span>
-        {hasResult && <span className="absolute right-2 top-2 rounded bg-ink/80 px-1.5 py-0.5 font-mono text-[10px] text-surface">After</span>}
+        <span className="absolute left-3 top-3 rounded bg-ink/90 px-2 py-0.5 font-mono text-[11px] text-canvas">Before</span>
+        {hasResult && <span className="absolute right-3 top-3 rounded bg-ink/90 px-2 py-0.5 font-mono text-[11px] text-canvas">After</span>}
       </div>
       {hasResult && (
-        <p className="flex justify-between text-xs text-muted"><span>Drag divider to compare</span><span className="font-mono text-ink">{pct}% / {100 - pct}%</span></p>
+        <p className="flex justify-between text-xs text-muted"><span>Drag to compare</span><span className="font-mono tabular-nums text-ink">{pct}% / {100 - pct}%</span></p>
       )}
     </section>
   );

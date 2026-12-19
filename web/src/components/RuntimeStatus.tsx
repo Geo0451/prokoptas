@@ -10,7 +10,7 @@ export function RuntimeStatus({ info, failed }: Props) {
       : "Starting local Core…";
   return (
     <p className="flex items-center gap-2 font-mono text-xs text-muted" role="status" aria-live="polite">
-      <span aria-hidden className={cn("h-2.5 w-2.5 rounded-full shadow-raised-sm", failed ? "bg-danger" : info ? "bg-accent" : "bg-muted")} />
+      <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", failed ? "bg-danger" : info ? "bg-accent" : "bg-muted")} />
       {label}
     </p>
   );

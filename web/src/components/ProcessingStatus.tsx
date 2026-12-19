@@ -17,8 +17,8 @@ export const isWorkingPhase = (phase: Phase) => phase in MODELS;
 export function Spinner({ className }: { className?: string }) {
   return (
     <svg aria-hidden viewBox="0 0 16 16" fill="none" className={cn("soft-spin block h-4 w-4 shrink-0", className)}>
-      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeOpacity="0.2" strokeWidth="1.75" />
-      <path d="M8 2a6 6 0 0 1 6 6" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeOpacity="0.2" strokeWidth="1.5" />
+      <path d="M8 2a6 6 0 0 1 6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }
@@ -46,18 +46,16 @@ export function StageProgressCard({ phase, startedAt, target }: { phase: Phase; 
   if (!model) return null;
   const main = phase === "converting" ? `Encoding ${target}…` : phase === "finalizing" ? "Rendering result preview…" : `${model.label}…`;
   return (
-    <div aria-hidden className="sheen relative overflow-hidden rounded-md bg-surface p-4 shadow-raised-sm">
-      <div className="relative z-10 flex items-center gap-3">
+    <div aria-hidden className="rounded-md border border-line/10 bg-field p-4">
+      <div className="flex items-center gap-3">
         <Spinner className="h-5 w-5 text-accent" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium text-ink">{main}</p>
-          <p className="mt-0.5 font-mono text-[10px] text-muted">
-            Step {model.index + 1} of {model.steps.length} · {model.label}
-          </p>
+          <p className="mt-0.5 font-mono text-[11px] text-muted">Step {model.index + 1} of {model.steps.length}</p>
         </div>
-        {elapsed && <span className="font-mono text-[11px] tabular-nums text-muted">{elapsed}</span>}
+        {elapsed && <span className="font-mono text-xs tabular-nums text-muted">{elapsed}</span>}
       </div>
-      <div className="relative z-10 mt-3 h-1.5 overflow-hidden rounded-full bg-surface shadow-inset-sm">
+      <div className="relative mt-3 h-1 overflow-hidden rounded-full bg-raised">
         <span className="soft-sweep absolute inset-y-0 left-0 w-1/3 rounded-full bg-accent" />
       </div>
     </div>

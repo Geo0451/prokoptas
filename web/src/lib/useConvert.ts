@@ -102,14 +102,14 @@ export function useConvert(target: FormatValue) {
       setDetected(format);
       if (!format) throw { code: "unsupported_format", message: "Core could not identify this image format." };
       setPhase("previewing");
-      setStatus(`Detected ${format.toUpperCase()} input. Rendering preview…`);
+      setStatus(`Detected ${format.toUpperCase()} input · Rendering preview…`);
       const key = JSON.stringify(decode);
       const url = await startPreview(data, format, decode, key);
       if (id !== session.current) { URL.revokeObjectURL(url); return; }
       shownBefore.current = { key, url };
       setBeforeUrl(url);
       setPhase("ready"); setStartedAt(null);
-      setStatus(`Detected ${format.toUpperCase()} input.`);
+      setStatus(`Detected ${format.toUpperCase()} input`);
     } catch (e) {
       if (id === session.current) { setError(toCoreError(e)); setStatus(""); setPhase("idle"); setStartedAt(null); }
     }
@@ -166,7 +166,7 @@ export function useConvert(target: FormatValue) {
       }
       setAfterUrl(afterRes.value);
       setPhase("done"); setStartedAt(null);
-      setStatus("Ready. Drag the divider to compare the converted result.");
+      setStatus("Ready. Drag the divider to compare");
     } catch (e) {
       if (id === session.current) { setError(toCoreError(e)); setStatus(""); setPhase("idle"); setStartedAt(null); }
     } finally {
