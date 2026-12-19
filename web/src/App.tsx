@@ -71,8 +71,6 @@ export default function App() {
               coreFailed={c.coreFailed}
               error={c.error}
               status={c.status}
-              phase={c.phase}
-              startedAt={c.startedAt}
               onChange={(patch) => setS((prev) => ({ ...prev, ...patch }))}
               onTarget={(t: FormatValue) => {
                 setS((prev) => ({ ...prev, target: t, preset: "none", effort: defaultEffort(t) }));
